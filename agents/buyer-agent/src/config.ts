@@ -1,6 +1,5 @@
-import { hederaTestnet, parseAgentAccountProvider, type AgentAccountProvider } from "@invoiceagent/shared";
+import { contracts, hederaTestnet, parseAgentAccountProvider, type AgentAccountProvider } from "@invoiceagent/shared";
 import { flattenError, z } from "zod";
-import addresses from "../../../packages/shared/src/addresses.json" with { type: "json" };
 
 const blank = (value: string | undefined) => {
   const trimmed = value?.trim();
@@ -21,8 +20,8 @@ export const agentEnvSchema = z
       .string()
       .regex(privateKey, "BUYER_AGENT_PRIVATE_KEY must be a 0x + 64 hex private key")
       .optional(),
-    BUYER_VAULT_ADDRESS: z.string().regex(address, "BUYER_VAULT_ADDRESS must be a 0x address").default(addresses.buyerVault),
-    MARKET_ADDRESS: z.string().regex(address, "MARKET_ADDRESS must be a 0x address").default(addresses.invoiceMarket),
+    BUYER_VAULT_ADDRESS: z.string().regex(address, "BUYER_VAULT_ADDRESS must be a 0x address").default(contracts.buyerVault),
+    MARKET_ADDRESS: z.string().regex(address, "MARKET_ADDRESS must be a 0x address").default(contracts.invoiceMarket),
     HEDERA_TESTNET_RPC_URL: z.string().min(1, "HEDERA_TESTNET_RPC_URL is missing").default(hederaTestnet.rpcUrl),
     DRY_RUN: z.string().optional(),
     AGENT_ACCOUNT_PROVIDER: z.enum(["buyer-vault", "hedera-agent-account"], { message: "AGENT_ACCOUNT_PROVIDER must be buyer-vault or hedera-agent-account" }).default("buyer-vault"),

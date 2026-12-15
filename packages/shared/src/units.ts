@@ -1,7 +1,21 @@
 import { formatEther, parseEther } from "viem";
 
-// Amounts are integer base units. HBAR has 8 decimals (tinybar).
-// Hedera's JSON-RPC relay takes EVM msg.value in weibar (18 decimals): 1 tinybar = 10^10 weibar.
+// Amounts are integer base units. On Base everything settles in USDC, which has 6 decimals.
+// The HBAR helpers below are deprecated and go away in P3 once nothing imports them.
+
+export const USDC_DECIMALS = 6;
+
+/** "12.5" -> 12500000n (USDC base units). */
+export function parseUsdc(value: string): bigint {
+  return parseUnits(value, USDC_DECIMALS);
+}
+
+/** 12500000n -> "12.5". */
+export function formatUsdc(amount: bigint | string): string {
+  return formatUnits(amount, USDC_DECIMALS);
+}
+
+/** @deprecated Hedera. */
 
 export const HBAR_DECIMALS = 8;
 export const WEIBAR_PER_TINYBAR = 10n ** 10n;

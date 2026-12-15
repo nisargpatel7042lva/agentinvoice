@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hbarToValue, valueToHbar, tinybarToValue, valueToTinybar } from "./units";
+import { formatUsdc, hbarToValue, parseUsdc, USDC_DECIMALS, valueToHbar, tinybarToValue, valueToTinybar } from "./units";
 
 describe("Hedera unit conversions", () => {
   it("converts 1 HBAR to 18 decimals and back", () => {
@@ -28,3 +28,12 @@ describe("Hedera unit conversions", () => {
   });
 });
 
+
+describe("USDC units", () => {
+  it("uses 6 decimals", () => {
+    expect(USDC_DECIMALS).toBe(6);
+    expect(parseUsdc("12.5")).toBe(12_500_000n);
+    expect(formatUsdc(12_500_000n)).toBe("12.5");
+    expect(() => parseUsdc("0.0000001")).toThrow();
+  });
+});

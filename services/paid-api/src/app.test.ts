@@ -7,27 +7,33 @@ import { buildPaidExpressApp, computeBand } from "./app.js";
 import { dispatch, makeMockReq, makeMockRes } from "./testUtils.js";
 
 const VAULT = "0x2222222222222222222222222222222222222222";
-const PAY_TO = "0.0.5005";
+const PAY_TO = "0x5005000000000000000000000000000000005005";
+const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
+const NET = "eip155:84532";
+const TX = `0x${"9a".repeat(32)}`;
+const PAYER = "0x9001000000000000000000000000000000009001";
 
 function facilitator(valid: boolean): FacilitatorClient & { settle: ReturnType<typeof vi.fn> } {
   return {
     getSupported: async (): Promise<SupportedResponse> => ({
-      kinds: [{ x402Version: 2, scheme: "exact", network: "hedera:testnet", extra: { feePayer: "0.0.7162784" } }],
+      kinds: [{ x402Version: 2, scheme: "exact", network: NET }],
       extensions: [],
-      signers: { "hedera:*": ["0.0.7162784"] },
+      signers: { "eip155:*": [] },
     }),
-    verify: async (): Promise<VerifyResponse> => (valid ? { isValid: true, payer: "0.0.9001" } : { isValid: false, invalidReason: "invalid_exact_hedera_payload_signature_invalid" }),
-    settle: vi.fn(async (): Promise<SettleResponse> => ({ success: true, transaction: "0.0.9001@1793952000.000000001", network: "hedera:testnet", payer: "0.0.9001" })),
+    verify: async (): Promise<VerifyResponse> => (valid ? { isValid: true, payer: PAYER } : { isValid: false, invalidReason: "invalid_exact_evm_payload_signature" }),
+    settle: vi.fn(async (): Promise<SettleResponse> => ({ success: true, transaction: TX, network: NET, payer: PAYER })),
   } as never;
 }
 
-const payment = Buffer.from(
-  JSON.stringify({
-    x402Version: 2,
-    accepted: { scheme: "exact", network: "hedera:testnet", asset: "0.0.0", amount: "5000000", payTo: PAY_TO, maxTimeoutSeconds: 300, extra: { feePayer: "0.0.7162784" } },
-    payload: { transaction: "signed-transfer" },
-  }),
-).toString("base64");
+// A payment for exactly what the server asked for (the facilitator is mocked, so the signature content is not checked here;
+// packages/shared/src/payAndGet.test.ts signs a real EIP-3009 authorization).
+async function paymentFor(app: unknown, url: string) {
+  const challenge = await get(app, url);
+  const accepted = decodePaymentRequiredHeader(challenge.getHeader("payment-required")!).accepts[0];
+  return Buffer.from(
+    JSON.stringify({ x402Version: 2, accepted, payload: { signature: `0x${"11".repeat(65)}`, authorization: { from: PAYER, to: PAY_TO, value: accepted.amount, validAfter: "0", validBefore: "9999999999", nonce: `0x${"22".repeat(32)}` } } }),
+  ).toString("base64");
+}
 
 async function get(app: unknown, url: string, headers: Record<string, string> = {}) {
   const { res, done } = makeMockRes();
@@ -36,8 +42,9 @@ async function get(app: unknown, url: string, headers: Record<string, string> = 
 }
 
 describe("paid-api GET /score (real x402)", () => {
-  it("refuses to start without a real payTo account", () => {
-    expect(() => buildPaidExpressApp({ payTo: "0x1111111111111111111111111111111111111111", facilitatorClient: facilitator(true) })).toThrow(/PAY_TO/);
+  it("refuses to start without a real payTo address", () => {
+    expect(() => buildPaidExpressApp({ payTo: "0.0.5005", facilitatorClient: facilitator(true) })).toThrow(/PAY_TO/);
+    expect(() => buildPaidExpressApp({ facilitatorClient: facilitator(true) })).toThrow(/PAY_TO/);
   });
 
   it("returns 400 for a bad vault before asking for payment", async () => {
@@ -45,17 +52,18 @@ describe("paid-api GET /score (real x402)", () => {
     expect((await get(app, "/score?vault=nope")).statusCode).toBe(400);
   });
 
-  it("answers 402 with tinybar HBAR requirements when unpaid", async () => {
+  it("answers 402 asking for USDC on Base Sepolia when unpaid", async () => {
     const app = buildPaidExpressApp({ payTo: PAY_TO, facilitatorClient: facilitator(true), loadInvoices: async () => [] });
     const res = await get(app, `/score?vault=${VAULT}`);
     expect(res.statusCode).toBe(402);
     const req = decodePaymentRequiredHeader(res.getHeader("payment-required")!).accepts[0];
-    expect(req).toMatchObject({ scheme: "exact", network: "hedera:testnet", asset: "0.0.0", amount: "5000000", payTo: PAY_TO });
+    expect(req).toMatchObject({ scheme: "exact", network: NET, asset: USDC, amount: "50000", payTo: PAY_TO, extra: { name: "USDC", version: "2" } });
   });
 
   it("rejects an invalid payment and never computes the score", async () => {
     const load = vi.fn(async () => invoiceFixtures);
     const app = buildPaidExpressApp({ payTo: PAY_TO, facilitatorClient: facilitator(false), loadInvoices: load });
+    const payment = await paymentFor(app, `/score?vault=${VAULT}`);
     expect((await get(app, `/score?vault=${VAULT}`, { "payment-signature": payment })).statusCode).toBe(402);
     expect(load).not.toHaveBeenCalled();
   });
@@ -64,6 +72,7 @@ describe("paid-api GET /score (real x402)", () => {
   it("after a verified payment, returns the score computed from real invoice history", async () => {
     const f = facilitator(true);
     const app = buildPaidExpressApp({ payTo: PAY_TO, facilitatorClient: f, loadInvoices: async () => invoiceFixtures });
+    const payment = await paymentFor(app, `/score?vault=${VAULT}`);
     const res = await get(app, `/score?vault=${VAULT}`, { "payment-signature": payment });
     expect(res.statusCode).toBe(200);
     // Fixtures: one invoice per status for this vault → 1 paid, 1 late, 1 defaulted = 33% on time → band C.

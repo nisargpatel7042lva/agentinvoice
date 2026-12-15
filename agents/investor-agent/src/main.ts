@@ -23,16 +23,15 @@ async function main() {
   // Mann's x402 helper, bound to the investor key and a spending policy limited to the score API host.
   const scoreApi = need("SCORE_API_URL");
   const payKey = need("INVESTOR_PRIVATE_KEY") as Hex;
-  // Real x402: pays the score API in HBAR from the investor's Hedera account (0.0.x + its ECDSA key),
-  // never more than these caps (tinybars). The facilitator co-signs as fee payer.
+  // Real x402: pays the score API in USDC on Base from the investor's key (a signed EIP-3009 authorization),
+  // never more than these caps (USDC base units, 6 decimals). The facilitator submits the transfer.
   const payScore: PayAndGet = (url) =>
     payAndGet(url, {
-      accountId: need("INVESTOR_ACCOUNT_ID"),
       privateKey: payKey,
       policy: {
         allowedHosts: [new URL(scoreApi).host],
-        perCallCap: process.env.SCORE_MAX_PRICE_TINYBAR ?? "10000000", // 0.1 HBAR
-        dailyBudget: process.env.SCORE_DAILY_BUDGET_TINYBAR ?? "100000000", // 1 HBAR
+        perCallCap: process.env.SCORE_MAX_PRICE_USDC_UNITS ?? "100000", // 0.10 USDC
+        dailyBudget: process.env.SCORE_DAILY_BUDGET_USDC_UNITS ?? "1000000", // 1 USDC
       },
       onAudit: (e) => console.log(`x402 ${e.type} amount=${e.amount ?? "?"}${e.txId ? ` tx=${e.txId}` : ""}${e.reason ? ` reason="${e.reason}"` : ""}`),
     });

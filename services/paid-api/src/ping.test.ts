@@ -78,29 +78,28 @@ describe("x402 Express GET /ping (Prompt 4)", () => {
         {
           x402Version: 2,
           scheme: "exact",
-          network: "hedera:testnet",
-          extra: { feePayer: "0.0.7162784" },
+          network: "eip155:84532",
         },
       ],
       extensions: [],
-      signers: { "hedera:*": ["0.0.7162784"] },
+      signers: { "eip155:*": [] },
     }),
     verify: async (): Promise<VerifyResponse> => ({
       isValid: false,
-      invalidReason: "invalid_exact_hedera_payload_signature_invalid",
+      invalidReason: "invalid_exact_evm_payload_signature",
       invalidMessage: "Payer signature verification failed",
     }),
     settle: async (): Promise<SettleResponse> => ({
       success: false,
       transaction: "",
-      network: "hedera:testnet",
+      network: "eip155:84532",
       errorReason: "settlement_failed",
     }),
   };
 
   const app = buildPaidExpressApp({
-    payTo: "0.0.5001",
-    price: "10000000", // 0.1 HBAR in tinybars
+    payTo: "0x5001000000000000000000000000000000005001",
+    price: "10000", // 0.01 USDC
     facilitatorClient: mockFacilitator,
   });
 
@@ -121,11 +120,11 @@ describe("x402 Express GET /ping (Prompt 4)", () => {
 
     const requirement = paymentRequired.accepts[0];
     expect(requirement.scheme).toBe("exact");
-    expect(requirement.network).toBe("hedera:testnet");
-    expect(requirement.asset).toBe("0.0.0"); // HBAR
-    expect(requirement.amount).toBe("10000000"); // 0.1 HBAR in tinybars
-    expect(requirement.payTo).toBe("0.0.5001");
-    expect(requirement.extra?.feePayer).toBe("0.0.7162784"); // facilitator sponsored
+    expect(requirement.network).toBe("eip155:84532");
+    expect(requirement.asset).toBe("0x036CbD53842c5426634e7929541eC2318f3dCF7e"); // Circle USDC on Base Sepolia
+    expect(requirement.amount).toBe("10000"); // 0.01 USDC
+    expect(requirement.payTo).toBe("0x5001000000000000000000000000000000005001");
+    expect(requirement.extra).toMatchObject({ name: "USDC", version: "2" }); // EIP-712 domain the payer signs over
   });
 
   it("rejects malformed payment header with 402 Payment Required", async () => {
@@ -149,13 +148,13 @@ describe("x402 Express GET /ping (Prompt 4)", () => {
         x402Version: 2,
         accepted: {
           scheme: "exact",
-          network: "hedera:testnet",
-          asset: "0.0.0",
-          amount: "10000000",
-          payTo: "0.0.5001",
-          extra: { feePayer: "0.0.7162784" },
+          network: "eip155:84532",
+          asset: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          amount: "10000",
+          payTo: "0x5001000000000000000000000000000000005001",
+          extra: { name: "USDC", version: "2" },
         },
-        payload: { transaction: "fake-unverified-transaction" },
+        payload: { signature: "0xdead", authorization: {} },
       }),
     ).toString("base64");
 

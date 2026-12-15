@@ -1,16 +1,18 @@
 import express, { type Express } from "express";
 import { paymentMiddleware, x402ResourceServer } from "@x402/express";
-import { ExactHederaScheme } from "@x402/hedera/exact/server";
+import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { HTTPFacilitatorClient, type FacilitatorClient } from "@x402/core/server";
-import { AddressSchema, createApiClient, scoreFromInvoices, type Address, type AuditEvent, type Invoice } from "@invoiceagent/shared";
+import { activeChain, AddressSchema, createApiClient, scoreFromInvoices, usdcFor, type Address, type AuditEvent, type Invoice } from "@invoiceagent/shared";
 
 export interface PaidExpressConfig {
-  /** Hedera account id that receives payments, e.g. 0.0.1234 (required: no silent default). */
+  /** 0x address that receives payments (required: no silent default). */
   payTo?: string;
-  /** GET /ping price in tinybars (e.g. 10000000 = 0.1 HBAR). */
+  /** GET /ping price in USDC base units (6 decimals; default 10000 = 0.01 USDC). */
   price?: string;
-  /** GET /score price in tinybars (default 5000000 = 0.05 HBAR). */
+  /** GET /score price in USDC base units (default 50000 = 0.05 USDC). */
   scorePrice?: string;
+  /** CAIP-2 network, e.g. eip155:84532. Defaults to the active chain. */
+  network?: `eip155:${number}`;
   facilitatorUrl?: string;
   facilitatorClient?: FacilitatorClient;
   /** Where invoice history comes from. Default: the backend at BACKEND_URL. */
@@ -19,26 +21,36 @@ export interface PaidExpressConfig {
   loadAudit?: () => Promise<AuditEvent[]>;
 }
 
-const NETWORK = "hedera:testnet";
-const ACCOUNT_ID = /^\d+\.\d+\.\d+$/;
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+/** EIP-712 domain of Circle's USDC per chain, which the payer signs over (EIP-3009). */
+const USDC_DOMAIN: Record<number, { name: string; version: string }> = {
+  84532: { name: "USDC", version: "2" },
+  8453: { name: "USD Coin", version: "2" },
+};
 
 export function buildPaidExpressApp(config?: PaidExpressConfig): Express {
-  const payTo = config?.payTo || process.env.PAY_TO || process.env.DEPLOYER_ACCOUNT_ID || process.env.HEDERA_ACCOUNT_ID;
-  // Never fall back to a made-up account: payments would go to a stranger.
-  if (!payTo || !ACCOUNT_ID.test(payTo)) {
-    throw new Error("PAY_TO must be the Hedera account id (0.0.x) that receives x402 payments.");
+  const payTo = config?.payTo || process.env.PAY_TO;
+  // Never fall back to a made-up address: payments would go to a stranger.
+  if (!payTo || !EVM_ADDRESS.test(payTo)) {
+    throw new Error("PAY_TO must be the 0x address that receives x402 payments.");
   }
-  const price = config?.price || process.env.PING_PRICE || "10000000"; // 0.1 HBAR
-  const scorePrice = config?.scorePrice || process.env.SCORE_PRICE || "5000000"; // 0.05 HBAR
-  const facilitatorUrl = config?.facilitatorUrl || process.env.FACILITATOR_URL || "https://api.testnet.blocky402.com";
+  const NETWORK = config?.network ?? activeChain.network;
+  const chainId = Number(NETWORK.split(":")[1]);
+  const usdc = usdcFor(chainId);
+  const domain = USDC_DOMAIN[chainId];
+  if (!usdc || !domain) throw new Error(`No USDC configured for ${NETWORK}`);
+  const price = config?.price || process.env.PING_PRICE || "10000"; // 0.01 USDC
+  const scorePrice = config?.scorePrice || process.env.SCORE_PRICE || "50000"; // 0.05 USDC
+  // The public x402.org facilitator serves Base Sepolia. Mainnet needs a production facilitator (FACILITATOR_URL).
+  const facilitatorUrl = config?.facilitatorUrl || process.env.FACILITATOR_URL || "https://x402.org/facilitator";
   const facilitatorClient = config?.facilitatorClient || new HTTPFacilitatorClient({ url: facilitatorUrl });
 
   const backend = createApiClient({ baseUrl: process.env.BACKEND_URL });
   const loadInvoices = config?.loadInvoices ?? (() => backend.listInvoices());
   const loadAudit = config?.loadAudit ?? (() => backend.listAudit());
 
-  const resourceServer = new x402ResourceServer(facilitatorClient).register("hedera:*", new ExactHederaScheme());
-  const accepts = (amount: string) => [{ scheme: "exact", price: { amount, asset: "0.0.0" }, network: NETWORK, payTo }] as const;
+  const resourceServer = new x402ResourceServer(facilitatorClient).register("eip155:*", new ExactEvmScheme());
+  const accepts = (amount: string) => [{ scheme: "exact", price: { amount, asset: usdc, extra: domain }, network: NETWORK, payTo }] as const;
 
   const app = express();
   app.use(express.json());

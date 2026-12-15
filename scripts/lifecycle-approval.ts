@@ -33,8 +33,8 @@ function key(name: string): Hex {
 async function main() {
   const operator = privateKeyToAccount(key("DEPLOYER_PRIVATE_KEY"));
   const verifier = privateKeyToAccount(key("SPONSOR_PRIVATE_KEY"));
-  const market = (process.env.MARKET_ADDRESS || addresses.invoiceMarket) as Address;
-  const vault = (process.env.VAULT_ADDRESS || addresses.buyerVault) as Address;
+  const market = (process.env.MARKET_ADDRESS || addresses["84532"].invoiceMarket) as Address;
+  const vault = (process.env.VAULT_ADDRESS || addresses["84532"].buyerVault) as Address;
   const client = createPublicClient({ chain, transport: http(rpcUrl) });
   const wallet = createWalletClient({ account: operator, chain, transport: http(rpcUrl) });
   const gasPrice = await client.getGasPrice();

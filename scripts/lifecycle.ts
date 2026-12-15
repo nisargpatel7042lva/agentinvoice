@@ -36,8 +36,8 @@ async function main() {
   const key = process.env.DEPLOYER_PRIVATE_KEY;
   if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error("Missing or invalid env: DEPLOYER_PRIVATE_KEY");
   const account = privateKeyToAccount(key as Hex);
-  const market = (process.env.MARKET_ADDRESS || addresses.invoiceMarket) as Address;
-  const vault = (process.env.VAULT_ADDRESS || addresses.buyerVault) as Address;
+  const market = (process.env.MARKET_ADDRESS || addresses["84532"].invoiceMarket) as Address;
+  const vault = (process.env.VAULT_ADDRESS || addresses["84532"].buyerVault) as Address;
   if (/^0x0+$/.test(market) || /^0x0+$/.test(vault)) throw new Error("No deployed addresses: run scripts/deploy-contracts.ts first (or set MARKET_ADDRESS and VAULT_ADDRESS)");
 
   const client = createPublicClient({ chain, transport: http(rpcUrl) });

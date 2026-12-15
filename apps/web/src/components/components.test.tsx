@@ -87,7 +87,7 @@ describe("components render", () => {
     render(<Toast kind="error" message={copy.error.generic} />);
     expect(screen.getByText(copy.invoice.title("2"))).toBeTruthy();
     expect(screen.getByText(copy.policy.title)).toBeTruthy();
-    expect(screen.getByRole("link").getAttribute("href")).toContain("hashscan.io/testnet/address/");
+    expect(screen.getByRole("link").getAttribute("href")).toContain("sepolia.basescan.org/address/");
     expect(screen.getByText(copy.empty.market)).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain(copy.error.generic);
   });
