@@ -3,35 +3,12 @@ pragma solidity ^0.8.24;
 
 import {InvoiceMarket} from "../src/InvoiceMarket.sol";
 import {IInvoiceMarket, Invoice, Status} from "../src/interfaces/IInvoiceMarket.sol";
-import {IBondIssuer} from "../src/interfaces/IBondIssuer.sol";
-
-contract MockBondIssuer is IBondIssuer {
-    address public lastHolder;
-    uint256 public lastUnits;
-
-    function issue(address holder, uint256 units) external override {
-        lastHolder = holder;
-        lastUnits = units;
-    }
-}
-
-contract MaliciousReceiver {
-    InvoiceMarket public market;
-
-    constructor(InvoiceMarket _market) {
-        market = _market;
-    }
-
-    receive() external payable {
-        if (address(market).balance > 0) {
-            market.claim();
-        }
-    }
-}
+import {InvoiceReceivable} from "../src/InvoiceReceivable.sol";
+import {MockUSDC} from "./utils/MockUSDC.sol";
 
 contract InvoiceMarketTest {
     InvoiceMarket public market;
-    MockBondIssuer public mockIssuer;
+    MockUSDC public usdc;
 
     address public owner = address(this);
     address public supplier = address(0x101);
@@ -44,8 +21,10 @@ contract InvoiceMarketTest {
     receive() external payable {}
 
     function setUp() public {
-        market = new InvoiceMarket(GRACE_PERIOD);
-        mockIssuer = new MockBondIssuer();
+        usdc = new MockUSDC();
+        market = new InvoiceMarket(GRACE_PERIOD, address(usdc));
+        usdc.mint(address(this), 1_000_000 ether);
+        usdc.approve(address(market), type(uint256).max);
     }
 
     function _createSampleInvoice(uint64 dueDate) internal returns (uint256) {
@@ -58,7 +37,7 @@ contract InvoiceMarketTest {
         );
     }
 
-    // 1. Status starts as Pending, createInvoice checks, buy reverts unless Open
+    // 1. Status starts as Pending, createInvoice checks, fund reverts unless Open
     function test_createInvoice_success_pending() public {
         uint64 due = uint64(block.timestamp + 1000);
         uint256 id = _createSampleInvoice(due);
@@ -74,13 +53,13 @@ contract InvoiceMarketTest {
         assert(inv.holder == address(0));
     }
 
-    function test_buy_reverts_when_pending() public {
+    function test_fund_reverts_when_pending() public {
         uint64 due = uint64(block.timestamp + 1000);
         uint256 id = _createSampleInvoice(due);
 
         // Buying while still Pending must revert
-        (bool success, ) = address(market).call{value: 95 ether}(
-            abi.encodeWithSelector(market.buy.selector, id)
+        (bool success, ) = address(market).call(
+            abi.encodeWithSelector(market.fund.selector, id)
         );
         assert(!success);
     }
@@ -147,44 +126,43 @@ contract InvoiceMarketTest {
         assert(!s3);
     }
 
-    // 3. buy and fund, holder set, supplier paid
-    function test_buy_success_and_holder_stored() public {
+    // 3. fund: holder set via the receivable NFT
+    function test_fund_success_and_holder_stored() public {
         uint64 due = uint64(block.timestamp + 1000);
         uint256 id = market.createInvoice(address(this), 100 ether, 95 ether, due, bytes32(0));
         market.acceptInvoice(id);
 
-        uint256 supplierBalBefore = address(this).balance;
+        uint256 supplierBalBefore = usdc.balanceOf(address(this));
 
-        market.buy{value: 95 ether}(id);
+        market.fund(id);
 
         Invoice memory inv = market.getInvoice(id);
         assert(inv.status == Status.Funded);
         assert(inv.holder == address(this));
+        assert(InvoiceReceivable(market.receivable()).ownerOf(id) == address(this));
     }
 
-    // 4. payInvoice and claimable credits stored holder
+    // 4. payInvoice, then the receivable holder claims
     function test_payInvoice_credits_stored_holder() public {
         uint64 due = uint64(block.timestamp + 1000);
         // buyerVault is address(this)
         uint256 id = market.createInvoice(address(this), 100 ether, 95 ether, due, bytes32(0));
         market.acceptInvoice(id);
-        market.buy{value: 95 ether}(id);
-
-        // Confirm issued with mock bond
-        market.confirmIssued(id, address(0xbeef));
+        market.fund(id);
 
         // Buyer pays invoice
-        market.payInvoice{value: 100 ether}(id);
+        market.payInvoice(id);
 
         Invoice memory inv = market.getInvoice(id);
         assert(inv.status == Status.Paid);
-        assert(market.claimable(address(this)) == 100 ether);
+        assert(inv.holder == address(this));
 
-        // Claim
-        uint256 balBefore = address(this).balance;
-        market.claim();
-        assert(market.claimable(address(this)) == 0);
-        assert(address(this).balance > balBefore);
+        // Claim pays the receivable holder and burns the token
+        uint256 balBefore = usdc.balanceOf(address(this));
+        market.claim(id);
+        assert(usdc.balanceOf(address(this)) == balBefore + 100 ether);
+        assert(market.getInvoice(id).status == Status.Claimed);
+        assert(market.getInvoice(id).holder == address(0));
     }
 
     // 5. Late and Defaulted state flow
@@ -192,7 +170,7 @@ contract InvoiceMarketTest {
         uint64 due = uint64(block.timestamp + 1000);
         uint256 id = market.createInvoice(address(this), 100 ether, 95 ether, due, bytes32(0));
         market.acceptInvoice(id);
-        market.buy{value: 95 ether}(id);
+        market.fund(id);
 
         // Cannot mark late before due date
         (bool s1, ) = address(market).call(

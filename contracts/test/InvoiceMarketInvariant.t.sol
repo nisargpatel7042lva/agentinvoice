@@ -2,13 +2,16 @@
 pragma solidity ^0.8.24;
 
 import {TestBase} from "./utils/TestBase.sol";
+import {MockUSDC, UsdcTestBase} from "./utils/MockUSDC.sol";
 import {InvoiceMarket} from "../src/InvoiceMarket.sol";
+import {InvoiceReceivable} from "../src/InvoiceReceivable.sol";
 import {Invoice, Status} from "../src/interfaces/IInvoiceMarket.sol";
 
 // Stateful invariant test: a handler drives random sequences of calls, and these properties must hold after every call.
-// Amounts use tinybar scale (1 HBAR = 1e8).
+// Every payment is the USDC token (6 decimals); amounts are USDC base units.
 contract MarketHandler is TestBase {
     InvoiceMarket public immutable market;
+    MockUSDC public immutable usdc;
     address public constant SUPPLIER = address(0xD00D);
     address public constant BUYER_VAULT = address(0xBA11);
 
@@ -21,9 +24,11 @@ contract MarketHandler is TestBase {
     uint256 public totalRepaidIn; // sum of face amounts the buyer vault paid in
     uint256 public totalClaimedOut; // sum of what holders actually received from claim()
     uint256 public calls;
+    bool public wrongClaimer; // set if anyone but the current receivable owner was ever paid
 
-    constructor(InvoiceMarket m) {
+    constructor(InvoiceMarket m, MockUSDC token) {
         market = m;
+        usdc = token;
         holders.push(address(0x1AAE));
         holders.push(address(0x2BBE));
         holders.push(address(0x3CCE));
@@ -42,7 +47,7 @@ contract MarketHandler is TestBase {
         return (true, ids[seed % ids.length]);
     }
 
-    // Pending -> Open -> Funded -> (Paid | Late), Late -> (Paid | Defaulted). Paid and Defaulted are terminal.
+    // Pending -> Open -> Funded -> (Paid | Late), Late -> (Paid | Defaulted), Paid -> Claimed. Claimed and Defaulted are terminal.
     // The enum is not ordered by progress (Paid = 3 < Late = 4), so this is an explicit transition table, not a comparison.
     function _allowed(uint8 from, uint8 to) internal pure returns (bool) {
         if (from == to) return true;
@@ -50,7 +55,8 @@ contract MarketHandler is TestBase {
         if (from == uint8(Status.Open)) return to == uint8(Status.Funded);
         if (from == uint8(Status.Funded)) return to == uint8(Status.Paid) || to == uint8(Status.Late);
         if (from == uint8(Status.Late)) return to == uint8(Status.Paid) || to == uint8(Status.Defaulted);
-        return false; // Paid and Defaulted never change
+        if (from == uint8(Status.Paid)) return to == uint8(Status.Claimed);
+        return false; // Claimed and Defaulted never change
     }
 
     function _track() internal {
@@ -87,9 +93,11 @@ contract MarketHandler is TestBase {
         if (ok) {
             address holder = holders[holderSeed % holders.length];
             uint256 price = market.getInvoice(id).price;
-            vm.deal(holder, holder.balance + price);
+            usdc.mint(holder, price);
             vm.prank(holder);
-            try market.fund{value: price}(id) {
+            usdc.approve(address(market), type(uint256).max);
+            vm.prank(holder);
+            try market.fund(id) {
                 totalFundedIn += price;
             } catch {}
         }
@@ -100,22 +108,45 @@ contract MarketHandler is TestBase {
         (bool ok, uint256 id) = _pick(seed);
         if (ok) {
             uint256 face = market.getInvoice(id).faceAmount;
-            vm.deal(BUYER_VAULT, BUYER_VAULT.balance + face);
+            usdc.mint(BUYER_VAULT, face);
             vm.prank(BUYER_VAULT);
-            try market.payInvoice{value: face}(id) {
+            usdc.approve(address(market), type(uint256).max);
+            vm.prank(BUYER_VAULT);
+            try market.payInvoice(id) {
                 totalRepaidIn += face;
             } catch {}
         }
         _track();
     }
 
-    function claim(uint256 holderSeed) external {
-        address holder = holders[holderSeed % holders.length];
-        uint256 before_ = holder.balance;
-        vm.prank(holder);
-        try market.claim() {
-            totalClaimedOut += holder.balance - before_;
-        } catch {}
+    // Any holder may try to claim any invoice; only the current receivable owner of a Paid invoice succeeds.
+    function claim(uint256 seed, uint256 holderSeed) external {
+        (bool ok, uint256 id) = _pick(seed);
+        if (ok) {
+            address holder = holders[holderSeed % holders.length];
+            address owner_ = InvoiceReceivable(market.receivable()).holderOf(id);
+            uint256 before_ = usdc.balanceOf(holder);
+            vm.prank(holder);
+            try market.claim(id) {
+                if (owner_ != holder) wrongClaimer = true;
+                totalClaimedOut += usdc.balanceOf(holder) - before_;
+            } catch {}
+        }
+        _track();
+    }
+
+    // The current owner sells the receivable to another holder: the right to be paid moves with it.
+    function transferReceivable(uint256 seed, uint256 toSeed) external {
+        (bool ok, uint256 id) = _pick(seed);
+        if (ok) {
+            InvoiceReceivable r = InvoiceReceivable(market.receivable());
+            address from = r.holderOf(id);
+            if (from != address(0)) {
+                address to = holders[toSeed % holders.length];
+                vm.prank(from);
+                r.transferFrom(from, to, id);
+            }
+        }
         _track();
     }
 
@@ -141,7 +172,7 @@ contract MarketHandler is TestBase {
     }
 }
 
-contract InvoiceMarketInvariantTest is TestBase {
+contract InvoiceMarketInvariantTest is UsdcTestBase {
     InvoiceMarket internal market;
     MarketHandler internal handler;
 
@@ -152,8 +183,8 @@ contract InvoiceMarketInvariantTest is TestBase {
 
     function setUp() public {
         vm.warp(1_800_000_000);
-        market = new InvoiceMarket(1 days);
-        handler = new MarketHandler(market);
+        market = new InvoiceMarket(1 days, address(usdc));
+        handler = new MarketHandler(market, usdc);
     }
 
     // Foundry reads these to know what to call (the handler, and only its action functions).
@@ -163,7 +194,7 @@ contract InvoiceMarketInvariantTest is TestBase {
     }
 
     function targetSelectors() public view returns (FuzzSelector[] memory selectors) {
-        bytes4[] memory sel = new bytes4[](8);
+        bytes4[] memory sel = new bytes4[](9);
         sel[0] = MarketHandler.create.selector;
         sel[1] = MarketHandler.accept.selector;
         sel[2] = MarketHandler.fund.selector;
@@ -172,32 +203,39 @@ contract InvoiceMarketInvariantTest is TestBase {
         sel[5] = MarketHandler.warpDays.selector;
         sel[6] = MarketHandler.markLate.selector;
         sel[7] = MarketHandler.markDefaulted.selector;
+        sel[8] = MarketHandler.transferReceivable.selector;
         selectors = new FuzzSelector[](1);
         selectors[0] = FuzzSelector({addr: address(handler), selectors: sel});
     }
 
+    // Paid but not yet claimed: the face amount is owed to the current receivable owner.
     function _totalClaimable() internal view returns (uint256 sum) {
-        for (uint256 i = 0; i < handler.holderCount(); i++) {
-            sum += market.claimable(handler.holders(i));
+        for (uint256 i = 0; i < handler.idCount(); i++) {
+            Invoice memory inv = market.getInvoice(handler.ids(i));
+            if (inv.status == Status.Paid) sum += inv.faceAmount;
         }
+    }
+
+    function invariant_only_the_current_receivable_owner_is_paid() public view {
+        assertTrue(!handler.wrongClaimer(), "claim paid someone other than the receivable owner");
     }
 
     // The market holds exactly what holders can still claim: repayments in, minus claims out.
     function invariant_market_balance_equals_what_holders_can_claim() public view {
-        assertEq(address(market).balance, _totalClaimable(), "balance == total claimable");
+        assertEq(usdc.balanceOf(address(market)), _totalClaimable(), "balance == total claimable");
     }
 
     function invariant_money_in_equals_money_out_plus_held() public view {
-        assertEq(handler.totalRepaidIn(), handler.totalClaimedOut() + address(market).balance, "repaid == claimed + held");
+        assertEq(handler.totalRepaidIn(), handler.totalClaimedOut() + usdc.balanceOf(address(market)), "repaid == claimed + held");
     }
 
     // Funding forwards the whole price to the supplier at once, so the market never holds funding money.
     function invariant_suppliers_received_exactly_the_funded_prices() public view {
-        assertEq(handler.SUPPLIER().balance, handler.totalFundedIn(), "supplier balance == sum of funded prices");
+        assertEq(usdc.balanceOf(handler.SUPPLIER()), handler.totalFundedIn(), "supplier balance == sum of funded prices");
     }
 
     function invariant_invoices_only_make_allowed_status_transitions() public view {
-        assertTrue(!handler.illegalTransition(), "only Pending>Open>Funded>(Paid|Late), Late>(Paid|Defaulted)");
+        assertTrue(!handler.illegalTransition(), "only Pending>Open>Funded>(Paid|Late), Late>(Paid|Defaulted), Paid>Claimed");
     }
 
     function invariant_every_invoice_keeps_its_terms_and_a_valid_status() public view {
@@ -206,8 +244,9 @@ contract InvoiceMarketInvariantTest is TestBase {
             assertTrue(inv.id == handler.ids(i), "id matches");
             assertTrue(inv.supplier == handler.SUPPLIER(), "supplier unchanged");
             assertTrue(inv.price <= inv.faceAmount && inv.price > 0, "price within (0, face]");
-            assertTrue(uint8(inv.status) <= uint8(Status.Defaulted), "valid status");
-            assertTrue((inv.status == Status.Pending || inv.status == Status.Open) == (inv.holder == address(0)), "a holder exists exactly after funding");
+            assertTrue(uint8(inv.status) <= uint8(Status.Claimed), "valid status");
+            bool hasReceivable = inv.status == Status.Funded || inv.status == Status.Late || inv.status == Status.Paid || inv.status == Status.Defaulted;
+            assertTrue(hasReceivable == (inv.holder != address(0)), "a receivable exists exactly from funding until the claim");
         }
     }
 }

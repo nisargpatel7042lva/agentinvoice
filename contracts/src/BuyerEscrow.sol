@@ -3,6 +3,9 @@ pragma solidity ^0.8.24;
 
 import {IBuyerEscrow, EscrowDeposit} from "./interfaces/IBuyerEscrow.sol";
 import {IInvoiceMarket, Invoice, Status} from "./interfaces/IInvoiceMarket.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 /**
  * @title BuyerEscrow
@@ -11,9 +14,12 @@ import {IInvoiceMarket, Invoice, Status} from "./interfaces/IInvoiceMarket.sol";
  *      (e.g., 2-3 on-time settlements), they graduate, and the sponsor can withdraw the stake.
  *      If an invoice defaults, the staked collateral is slashed to compensate the investor.
  *
- * UNITS: All monetary amounts (stakedAmount, slashedAmount, msg.value) are in native currency tinybars.
+ * UNITS: All monetary amounts (stakedAmount, slashedAmount) are USDC base units (6 decimals), the market's settlement token.
+ *        Callers approve this contract for the amount before depositCollateral / topUpCollateral.
  */
-contract BuyerEscrow is IBuyerEscrow {
+contract BuyerEscrow is IBuyerEscrow, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
     error ZeroAddress();
     error ZeroAmount();
     error AlreadyStaked();
@@ -21,42 +27,35 @@ contract BuyerEscrow is IBuyerEscrow {
     error NotSponsor();
     error NotGraduated();
     error NothingToWithdraw();
-    error TransferFailed();
     error InvoiceMismatch();
     error InvoiceNotPaid();
     error InvoiceNotDefaulted();
     error AlreadyProcessed();
-    error ReentrancyGuardReentrantCall();
 
     IInvoiceMarket public immutable market;
+    /// The settlement token (USDC), taken from the market.
+    address public immutable token;
     uint256 public constant DEFAULT_REQUIRED_SETTLEMENTS = 2;
 
     mapping(address => EscrowDeposit) private deposits;
     mapping(address => mapping(uint256 => bool)) public processedSettlements;
     mapping(address => mapping(uint256 => bool)) public processedDefaults;
 
-    uint256 private _locked = 1;
-
-    modifier nonReentrant() {
-        if (_locked != 1) revert ReentrancyGuardReentrantCall();
-        _locked = 2;
-        _;
-        _locked = 1;
-    }
-
     constructor(address _market) {
         if (_market == address(0)) revert ZeroAddress();
         market = IInvoiceMarket(_market);
+        token = IInvoiceMarket(_market).token();
     }
 
     /**
      * @notice Deposit initial collateral for a buyer vault to bootstrap their credit.
      * @param buyerVault The buyer's vault address.
      * @param requiredSettlements How many successful invoice payments are needed to graduate (default: 2).
+     * @param amount USDC to stake (approve this contract first).
      */
-    function depositCollateral(address buyerVault, uint256 requiredSettlements) external payable nonReentrant {
+    function depositCollateral(address buyerVault, uint256 requiredSettlements, uint256 amount) external nonReentrant {
         if (buyerVault == address(0)) revert ZeroAddress();
-        if (msg.value == 0) revert ZeroAmount();
+        if (amount == 0) revert ZeroAmount();
 
         EscrowDeposit storage dep = deposits[buyerVault];
         if (dep.stakedAmount > 0) revert AlreadyStaked();
@@ -66,28 +65,31 @@ contract BuyerEscrow is IBuyerEscrow {
         deposits[buyerVault] = EscrowDeposit({
             buyerVault: buyerVault,
             sponsor: msg.sender,
-            stakedAmount: msg.value,
+            stakedAmount: amount,
             requiredSettlements: targetSettlements,
             successfulSettlements: 0,
             isGraduated: false,
             slashedAmount: 0
         });
 
-        emit CollateralDeposited(buyerVault, msg.sender, msg.value, targetSettlements);
+        IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+        emit CollateralDeposited(buyerVault, msg.sender, amount, targetSettlements);
     }
 
     /**
      * @notice Add more collateral to an existing escrow deposit.
      * @param buyerVault The buyer's vault address.
+     * @param amount USDC to add (approve this contract first).
      */
-    function topUpCollateral(address buyerVault) external payable nonReentrant {
-        if (msg.value == 0) revert ZeroAmount();
+    function topUpCollateral(address buyerVault, uint256 amount) external nonReentrant {
+        if (amount == 0) revert ZeroAmount();
 
         EscrowDeposit storage dep = deposits[buyerVault];
         if (dep.sponsor == address(0)) revert NoDepositFound();
 
-        dep.stakedAmount += msg.value;
-        emit TopUp(buyerVault, msg.value, dep.stakedAmount);
+        dep.stakedAmount += amount;
+        IERC20(token).safeTransferFrom(msg.sender, address(this), amount);
+        emit TopUp(buyerVault, amount, dep.stakedAmount);
     }
 
     /**
@@ -103,7 +105,7 @@ contract BuyerEscrow is IBuyerEscrow {
 
         Invoice memory inv = market.getInvoice(invoiceId);
         if (inv.buyerVault != buyerVault) revert InvoiceMismatch();
-        if (inv.status != Status.Paid) revert InvoiceNotPaid();
+        if (inv.status != Status.Paid && inv.status != Status.Claimed) revert InvoiceNotPaid();
 
         processedSettlements[buyerVault][invoiceId] = true;
         dep.successfulSettlements += 1;
@@ -138,13 +140,12 @@ contract BuyerEscrow is IBuyerEscrow {
         dep.stakedAmount -= slashAmount;
         dep.slashedAmount += slashAmount;
 
-        address recipient = inv.holder;
+        address recipient = inv.holder; // current owner of the invoice's receivable NFT
         if (recipient == address(0)) {
             recipient = dep.sponsor; // fallback if no holder
         }
 
-        (bool success, ) = recipient.call{value: slashAmount}("");
-        if (!success) revert TransferFailed();
+        IERC20(token).safeTransfer(recipient, slashAmount);
 
         emit CollateralSlashed(buyerVault, invoiceId, slashAmount, recipient);
     }
@@ -163,8 +164,7 @@ contract BuyerEscrow is IBuyerEscrow {
         uint256 refundAmount = dep.stakedAmount;
         dep.stakedAmount = 0;
 
-        (bool success, ) = dep.sponsor.call{value: refundAmount}("");
-        if (!success) revert TransferFailed();
+        IERC20(token).safeTransfer(dep.sponsor, refundAmount);
 
         emit StakeRefunded(buyerVault, dep.sponsor, refundAmount);
     }
