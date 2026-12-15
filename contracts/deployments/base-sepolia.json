@@ -39,5 +39,5 @@
       ]
     }
   },
-  "verified": false
+  "verified": { "basescan": true, "sourcify": true }
 }
