@@ -26,7 +26,6 @@
   "devDependencies": {
     "@invoiceagent/shared": "workspace:*",
     "@eslint/js": "^10.0.1",
-    "@hashgraph/sdk": "^2.81.0",
     "@testing-library/dom": "^10.4.2",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
@@ -46,10 +45,10 @@
   ],
   "packageManager": "bun@1.4.2",
   "dependencies": {
-    "@x402/core": "^2.30.0",
-    "@x402/express": "^2.30.0",
-    "@x402/fetch": "^2.30.0",
-    "@x402/hedera": "^2.30.0",
-    "express": "^5.3.0"
+    "@x402/core": "2.34.0",
+    "@x402/express": "2.34.0",
+    "@x402/fetch": "2.34.0",
+    "express": "^5.3.0",
+    "@x402/evm": "2.34.0"
   }
 }

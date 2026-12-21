@@ -22,9 +22,8 @@ export interface ChainInvoice {
   faceAmount: bigint;
   price: bigint;
   dueDate: bigint;
-  status: number; // enum index: Pending, Open, Funded, Paid, Late, Defaulted
-  bond: Address;
-  holder: Address;
+  status: number; // enum index: Pending, Open, Funded, Paid, Late, Defaulted, Claimed
+  holder: Address; // owner of the receivable NFT, zero before funding and after the claim
   evidenceHash: Hex;
 }
 
@@ -40,15 +39,13 @@ export interface InvoiceChange {
   to: Status;
 }
 
-const STATUS_NAMES = ["Pending", "Open", "Funded", "Paid", "Late", "Defaulted"] as const;
+const STATUS_NAMES = ["Pending", "Open", "Funded", "Paid", "Late", "Defaulted", "Claimed"] as const;
 
 const topic0 = (signature: string) => keccak256(toHex(signature));
 
-// InvoiceMarket events, signatures taken from Mann's contract (contracts/src/interfaces/IInvoiceMarket.sol). Every invoice
-// event has the invoice id as its first indexed argument. Claimed(address indexed account, uint256 amount) does NOT: its first
-// indexed argument is an address, so it must never be read as an invoice id. Events not listed here are still stored, and if
-// their first indexed argument is an id the invoice is refreshed (forward compatibility), but the invoice is only written if the
-// chain really has it (see isEmptyInvoice).
+// InvoiceMarket events (contracts/src/interfaces/IInvoiceMarket.sol). Every one has the invoice id as its first indexed
+// argument. Events not listed here are still stored, and if their first indexed argument is an id the invoice is refreshed
+// (forward compatibility), but the invoice is only written if the chain really has it (see isEmptyInvoice).
 const KNOWN_EVENTS = new Map<string, { name: string; invoiceId: boolean }>(
   [
     ["InvoiceCreated(uint256,address,address,uint256,uint256,uint64,bytes32)", "InvoiceCreated", true],
@@ -57,8 +54,7 @@ const KNOWN_EVENTS = new Map<string, { name: string; invoiceId: boolean }>(
     ["InvoicePaid(uint256,address,uint256)", "InvoicePaid", true],
     ["InvoiceLate(uint256)", "InvoiceLate", true],
     ["InvoiceDefaulted(uint256)", "InvoiceDefaulted", true],
-    ["BondIssued(uint256,address,address)", "BondIssued", true],
-    ["Claimed(address,uint256)", "Claimed", false],
+    ["InvoiceClaimed(uint256,address,uint256)", "InvoiceClaimed", true],
   ].map(([sig, name, invoiceId]) => [topic0(sig as string), { name: name as string, invoiceId: invoiceId as boolean }]),
 );
 
@@ -72,11 +68,11 @@ export function upsertChainInvoice(db: Database.Database, id: string, inv: Chain
   const status = STATUS_NAMES[inv.status];
   if (!status) throw new Error(`invoice ${id} has unknown status index ${inv.status}`);
   db.prepare(
-    `INSERT INTO invoices (id, supplier, buyer_vault, face_amount, price, due_date, status, bond, holder, evidence_hash, source, updated_at)
-     VALUES (@id, @supplier, @buyerVault, @faceAmount, @price, @dueDate, @status, @bond, @holder, @evidenceHash, 'chain', @updatedAt)
+    `INSERT INTO invoices (id, supplier, buyer_vault, face_amount, price, due_date, status, holder, evidence_hash, source, updated_at)
+     VALUES (@id, @supplier, @buyerVault, @faceAmount, @price, @dueDate, @status, @holder, @evidenceHash, 'chain', @updatedAt)
      ON CONFLICT (id) DO UPDATE SET
        supplier = excluded.supplier, buyer_vault = excluded.buyer_vault, face_amount = excluded.face_amount,
-       price = excluded.price, due_date = excluded.due_date, status = excluded.status, bond = COALESCE(excluded.bond, invoices.bond),
+       price = excluded.price, due_date = excluded.due_date, status = excluded.status,
        holder = excluded.holder, evidence_hash = excluded.evidence_hash, updated_at = excluded.updated_at
      WHERE invoices.source = 'chain'`,
   ).run({
@@ -87,7 +83,6 @@ export function upsertChainInvoice(db: Database.Database, id: string, inv: Chain
     price: inv.price.toString(),
     dueDate: Number(inv.dueDate),
     status,
-    bond: inv.bond === zeroAddress ? null : inv.bond,
     holder: inv.holder === zeroAddress ? null : inv.holder,
     evidenceHash: inv.evidenceHash,
     updatedAt: nowSeconds,
@@ -100,7 +95,7 @@ export interface IndexerOptions {
   reader: ChainReader;
   startBlock?: bigint; // first block to index when the database is empty; defaults to the chain head
   reorgDepth?: number; // how many recent blocks to re-read on every poll
-  maxRange?: bigint; // getLogs window; Hedera's RPC limit is UNVERIFIED, so this is configurable
+  maxRange?: bigint; // getLogs window; public Base RPCs cap the range, so this is configurable
   retries?: number;
   now?: () => number; // unix seconds
   sleep?: (ms: number) => Promise<void>;

@@ -24,22 +24,21 @@ import { computeCreditReport } from "@invoiceagent/shared";
 afterEach(cleanup);
 
 describe("components render", () => {
-  it("PartyDialog links the ENS name and address to public verifiers and closes on Escape", () => {
+  it("PartyDialog links the address to Basescan and closes on Escape", () => {
     const vault = "0x2222222222222222222222222222222222222222";
     let closed = false;
     render(
       <PartyDialog
-        node={{ id: vault, name: "buyer.agentinvoicenf71.eth", role: "buyer", band: "A", volume: 42, invoices: 3 }}
-        links={[{ id: "owes:a->b", source: "0x1111111111111111111111111111111111111111", target: vault, kind: "owes", count: 2, hbar: 20, health: "good" }]}
-        nameOf={(id) => (id === vault ? "buyer" : "acme.eth")}
+        node={{ id: vault, name: "acme-buyer", role: "buyer", band: "A", volume: 42, invoices: 3 }}
+        links={[{ id: "owes:a->b", source: "0x1111111111111111111111111111111111111111", target: vault, kind: "owes", count: 2, usd: 20, health: "good" }]}
+        nameOf={(id) => (id === vault ? "buyer" : "acme-labs")}
         onClose={() => (closed = true)}
       />,
     );
     const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(hrefs).toContain("https://sepolia.app.ens.domains/buyer.agentinvoicenf71.eth");
-    expect(hrefs).toContain("https://sepolia.etherscan.io/address/" + vault);
+    expect(hrefs).toContain("https://sepolia.basescan.org/address/" + vault);
     expect(hrefs).toContain("/agent/" + vault);
-    expect(screen.getByRole("dialog").textContent).toContain("acme.eth");
+    expect(screen.getByRole("dialog").textContent).toContain("acme-labs");
     fireEvent.keyDown(document, { key: "Escape" });
     expect(closed).toBe(true);
   });
@@ -87,7 +86,7 @@ describe("components render", () => {
     render(<Toast kind="error" message={copy.error.generic} />);
     expect(screen.getByText(copy.invoice.title("2"))).toBeTruthy();
     expect(screen.getByText(copy.policy.title)).toBeTruthy();
-    expect(screen.getByRole("link").getAttribute("href")).toContain("hashscan.io/testnet/address/");
+    expect(screen.getByRole("link").getAttribute("href")).toContain("sepolia.basescan.org/address/");
     expect(screen.getByText(copy.empty.market)).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain(copy.error.generic);
   });

@@ -1,126 +1,110 @@
-// Runs one real invoice through the deployed contracts on Hedera testnet and prints every transaction.
-//
-//   happy path:  bunx tsx --env-file=.env scripts/lifecycle.ts
-//   default path: bunx tsx --env-file=.env scripts/lifecycle.ts --default   (waits for the due date and the grace period)
-//
-// The operator (DEPLOYER_PRIVATE_KEY) plays supplier, investor and the vault's agent, and must be the vault's owner so it can set it up.
-// Addresses come from packages/shared/src/addresses.json (written by scripts/deploy-contracts.ts) or MARKET_ADDRESS / VAULT_ADDRESS.
-// Env: FACE_HBAR (default 1), DISCOUNT_BPS (500), DUE_IN_SECONDS (180), HEDERA_RPC_URL, DEPLOY_TARGET=local for anvil.
-//
-// UNITS: amounts in the contracts are tinybars (1 HBAR = 1e8). Over Hedera's JSON-RPC a value is weibars: tinybars * 1e10.
-import { createPublicClient, createWalletClient, defineChain, formatEther, http, keccak256, toHex, type Abi, type Address, type Hex } from "viem";
+/**
+ * scripts/lifecycle.ts: the whole invoice lifecycle on Base Sepolia, with real transactions.
+ *
+ *   supplier creates -> buyer agent accepts -> investor funds in USDC (gets the receivable NFT)
+ *   -> buyer agent pays from the vault (above the approval threshold, so it needs a verifier-signed approval)
+ *   -> investor claims. Then every transaction's calldata is checked for the ERC-8021 Builder Code suffix.
+ *
+ * Usage (bun loads .env; keys are never printed):  bun scripts/lifecycle.ts
+ * Keys: BASE_{DEPLOYER,SPONSOR,AGENT,VERIFIER,INVESTOR}_PRIVATE_KEY. The deployer plays the supplier.
+ * BUILDER_CODE sets the code (default "invoiceagent", a stand-in until the real code is issued).
+ * The verifier signs the large-payment approval directly: the World ID step-up that normally gates it needs a human
+ * with World App, so this script does not run that step.
+ */
+import { createPublicClient, createWalletClient, http, keccak256, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { parseUnits, tinybarToWeibar } from "../packages/shared/src/units.js";
-import buyerVaultAbi from "../packages/shared/src/abi/BuyerVault.json" with { type: "json" };
-import invoiceMarketAbi from "../packages/shared/src/abi/InvoiceMarket.json" with { type: "json" };
-import addresses from "../packages/shared/src/addresses.json" with { type: "json" };
+import { activeChain } from "../packages/shared/src/chain.js";
+import { builderCodesIn, builderDataSuffix, hasBuilderSuffix } from "../packages/shared/src/builderCode.js";
+import { buyerVaultAbi, contracts, invoiceMarketAbi, invoiceReceivableAbi } from "../packages/shared/src/contracts.js";
+import { USDC, erc20Abi } from "../packages/shared/src/usdc.js";
+import { formatUsdc, parseUsdc } from "../packages/shared/src/units.js";
+import { contractNonce, createApprovalSigner, encodeApproval } from "../services/backend/src/approval/sign.js";
 
-const isDefaultMode = process.argv.includes("--default") || process.argv.includes("--mode=default");
-const target = process.env.DEPLOY_TARGET ?? "hedera";
-const rpcUrl = process.env.HEDERA_RPC_URL || "https://testnet.hashio.io/api";
-const wire = (tinybar: bigint) => (target === "hedera" ? tinybarToWeibar(tinybar) : tinybar);
-const link = (hash: Hex) => (target === "hedera" ? `https://hashscan.io/testnet/transaction/${hash}` : hash);
+const key = (n: string) => {
+  const v = process.env[`BASE_${n}_PRIVATE_KEY`];
+  if (!v) throw new Error(`Set BASE_${n}_PRIVATE_KEY in .env`);
+  return v as Hex;
+};
+const code = process.env.BUILDER_CODE || "invoiceagent";
+const dataSuffix = builderDataSuffix(code);
+const transport = http(process.env.BASE_RPC_URL || activeChain.rpcUrl);
+const chain = { id: activeChain.id, name: activeChain.name, nativeCurrency: activeChain.nativeCurrency, rpcUrls: { default: { http: [process.env.BASE_RPC_URL || activeChain.rpcUrl] } } } as const;
+const pub = createPublicClient({ chain, transport });
+const who = (n: string) => {
+  const account = privateKeyToAccount(key(n));
+  return { account, wallet: createWalletClient({ account, chain, transport, dataSuffix }) };
+};
+const sponsor = who("SPONSOR"), agent = who("AGENT"), investor = who("INVESTOR"), supplier = who("DEPLOYER");
+const verifier = privateKeyToAccount(key("VERIFIER"));
 
-const chain = defineChain({
-  id: Number(process.env.EXPECTED_CHAIN_ID ?? 296),
-  name: "Hedera Testnet",
-  nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 },
-  rpcUrls: { default: { http: [rpcUrl] } },
-});
+const market = contracts.invoiceMarket, vault = contracts.buyerVault;
+const hashes: { step: string; hash: Hex }[] = [];
+const link = (h: Hex) => `${activeChain.explorerUrl}/tx/${h}`;
 
-const STATUS = ["Pending", "Open", "Funded", "Paid", "Late", "Defaulted"] as const;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function send(step: string, w: ReturnType<typeof who>, address: `0x${string}`, abi: unknown, functionName: string, args: readonly unknown[] = []) {
+  const hash = await w.wallet.writeContract({ address, abi: abi as never, functionName, args: args as never, account: w.account, chain });
+  const r = await pub.waitForTransactionReceipt({ hash });
+  if (r.status !== "success") throw new Error(`${step} reverted: ${link(hash)}`);
+  hashes.push({ step, hash });
+  console.log(`${step.padEnd(34)} ${link(hash)}`);
+  return r;
+}
+const bal = (a: `0x${string}`) => pub.readContract({ address: USDC.address, abi: erc20Abi, functionName: "balanceOf", args: [a] }) as Promise<bigint>;
 
 async function main() {
-  console.log(`=== Invoice Agent lifecycle (${isDefaultMode ? "DEFAULT path" : "HAPPY path"}, ${target}) ===`);
-  const key = process.env.DEPLOYER_PRIVATE_KEY;
-  if (!key || !/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error("Missing or invalid env: DEPLOYER_PRIVATE_KEY");
-  const account = privateKeyToAccount(key as Hex);
-  const market = (process.env.MARKET_ADDRESS || addresses.invoiceMarket) as Address;
-  const vault = (process.env.VAULT_ADDRESS || addresses.buyerVault) as Address;
-  if (/^0x0+$/.test(market) || /^0x0+$/.test(vault)) throw new Error("No deployed addresses: run scripts/deploy-contracts.ts first (or set MARKET_ADDRESS and VAULT_ADDRESS)");
+  if (!contracts.invoiceMarket || !vault) throw new Error("No deployment for this chain");
+  console.log(`chain ${activeChain.name} (${activeChain.id}), builder code "${code}"${process.env.BUILDER_CODE ? "" : " (stand-in)"}`);
+  const face = parseUsdc("6"), price = parseUsdc("5.7"); // 6 USDC is above the vault's 5 USDC approval threshold
+  const before = { supplier: await bal(supplier.account.address), investor: await bal(investor.account.address), vault: await bal(vault) };
 
-  const client = createPublicClient({ chain, transport: http(rpcUrl) });
-  const wallet = createWalletClient({ account, chain, transport: http(rpcUrl) });
-  const gasPrice = await client.getGasPrice();
-  const txFee = { type: "legacy" as const, gasPrice };
-  const mAbi = invoiceMarketAbi as Abi;
-  const vAbi = buyerVaultAbi as Abi;
-
-  const faceTiny = parseUnits(process.env.FACE_HBAR ?? "1"); // tinybars
-  const priceTiny = faceTiny - (faceTiny * BigInt(process.env.DISCOUNT_BPS ?? 500)) / 10_000n;
-  const dueIn = Number(process.env.DUE_IN_SECONDS ?? 180);
-  console.log(`operator ${account.address}\nmarket   ${market}\nvault    ${vault}`);
-  console.log(`face ${faceTiny} tinybar, price ${priceTiny} tinybar, due in ${dueIn}s`);
-
-  const read = <T>(address: Address, abi: Abi, functionName: string, fnArgs: unknown[] = []) => client.readContract({ address, abi, functionName, args: fnArgs }) as Promise<T>;
-  const send = async (label: string, address: Address, abi: Abi, functionName: string, fnArgs: unknown[], tinybarValue = 0n) => {
-    // Hedera's gas estimate can be too low when a contract sends HBAR out (claim ran out of gas on testnet): use twice the estimate, at least 100,000.
-    const value = wire(tinybarValue);
-    const estimate = await client.estimateContractGas({ account, address, abi, functionName, args: fnArgs, value });
-    const hash = await wallet.writeContract({ address, abi, functionName, args: fnArgs, value, gas: estimate * 2n > 100_000n ? estimate * 2n : 100_000n, ...txFee });
-    const receipt = await client.waitForTransactionReceipt({ hash, timeout: 180_000 });
-    if (receipt.status !== "success") throw new Error(`${label} reverted: ${link(hash)}`);
-    console.log(`  ${label}: ${link(hash)}`);
-  };
-  const statusOf = async (id: bigint) => STATUS[((await read<{ status: number }>(market, mAbi, "getInvoice", [id])).status) as number];
-
-  console.log("\n[Setup] the operator must own the vault, and the vault must trust this market and this supplier");
-  const owner = await read<Address>(vault, vAbi, "owner");
-  if (owner.toLowerCase() !== account.address.toLowerCase()) throw new Error(`The operator is not the vault owner (${owner}); use the owner key.`);
-  if (!(await read<boolean>(vault, vAbi, "allowedMarket", [market]))) await send("vault.allowMarket", vault, vAbi, "allowMarket", [market, true]);
-  // the supplier must be allowed AND its per-invoice limit must cover this invoice (an earlier run may have set a smaller limit)
-  const supplierAllowed = await read<boolean>(vault, vAbi, "allowedSupplier", [account.address]);
-  if (!supplierAllowed || (await read<bigint>(vault, vAbi, "supplierLimit", [account.address])) < faceTiny) {
-    await send("vault.allowSupplier", vault, vAbi, "allowSupplier", [account.address, faceTiny * 10n]);
-  }
-  const vaultBalanceWire = await client.getBalance({ address: vault }); // JSON-RPC reports weibar
-  const neededWire = wire(faceTiny);
-  if (vaultBalanceWire < neededWire) await send("vault.deposit", vault, vAbi, "deposit", [], (neededWire - vaultBalanceWire) / wire(1n) + 1n);
-
-  const dueDate = BigInt(Math.floor(Date.now() / 1000) + dueIn);
-  const evidence = keccak256(toHex(`evidence-${Date.now()}`));
-  const invoiceId = (await client.simulateContract({ account, address: market, abi: mAbi, functionName: "createInvoice", args: [vault, faceTiny, priceTiny, dueDate, evidence] })).result as bigint;
-
-  console.log(`\n[1] create invoice #${invoiceId} (supplier -> Pending)`);
-  await send("market.createInvoice", market, mAbi, "createInvoice", [vault, faceTiny, priceTiny, dueDate, evidence]);
-  console.log("[2] the vault accepts it (Pending -> Open)");
-  await send("vault.accept", vault, vAbi, "accept", [market, invoiceId]);
-  console.log("[3] the investor funds it with the tinybar price (Open -> Funded); the supplier is paid at once");
-  await send(`market.fund (${priceTiny} tinybar)`, market, mAbi, "fund", [invoiceId], priceTiny);
-  console.log(`    status: ${await statusOf(invoiceId)}`);
-
-  if (isDefaultMode) {
-    const grace = await read<bigint>(market, mAbi, "gracePeriod");
-    console.log(`\n[4] DEFAULT path: nobody repays. Waiting for the due date, then the ${grace}s grace period.`);
-    if (grace > 600n) console.log(`    NOTE: the grace period is long (${grace}s). Redeploy with GRACE_PERIOD_SECONDS=60 for a demo.`);
-    // The contract compares against the chain's block timestamp (consensus time), which can trail this machine's clock by seconds,
-    // so wait on the latest block, not on Date.now().
-    const chainTime = async () => (await client.getBlock({ blockTag: "latest" })).timestamp;
-    const waitUntilAfter = async (t: bigint) => {
-      while ((await chainTime()) <= t) await sleep(2000);
-    };
-    await waitUntilAfter(dueDate);
-    await send("market.markLate", market, mAbi, "markLate", [invoiceId]);
-    console.log(`    status: ${await statusOf(invoiceId)}`);
-    await waitUntilAfter(dueDate + grace);
-    await send("market.markDefaulted", market, mAbi, "markDefaulted", [invoiceId]);
-    console.log(`    status: ${await statusOf(invoiceId)} (the investor takes the loss)`);
-    console.log("\n=== Default lifecycle completed ===");
-    return;
+  // Setup by the sponsor (vault owner): the supplier is allowed, and the vault holds enough USDC to repay.
+  const allowed = await pub.readContract({ address: vault, abi: buyerVaultAbi, functionName: "allowedSupplier", args: [supplier.account.address] });
+  if (!allowed) await send("sponsor allows supplier", sponsor, vault, buyerVaultAbi, "allowSupplier", [supplier.account.address, parseUsdc("10")]);
+  if (before.vault < face) {
+    await send("sponsor approves USDC for vault", sponsor, USDC.address, erc20Abi, "approve", [vault, face]);
+    await send("sponsor deposits USDC in vault", sponsor, vault, buyerVaultAbi, "deposit", [face]);
   }
 
-  console.log("\n[4] the vault repays the face amount (Funded -> Paid)");
-  await send("vault.payInvoice", vault, vAbi, "payInvoice", [market, invoiceId]);
-  console.log(`    status: ${await statusOf(invoiceId)}`);
-  console.log("[5] the investor claims the repayment");
-  await send("market.claim", market, mAbi, "claim", []);
+  const evidence = keccak256(toHex(`lifecycle-${Date.now()}`));
+  const due = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  const { result: id } = await pub.simulateContract({ account: supplier.account, address: market, abi: invoiceMarketAbi, functionName: "createInvoice", args: [vault, face, price, due, evidence] });
+  await send("1 supplier creates invoice", supplier, market, invoiceMarketAbi, "createInvoice", [vault, face, price, due, evidence]);
+  console.log(`   invoice id ${id}`);
 
-  console.log(`\nFinal operator balance: ${formatEther(await client.getBalance({ address: account.address }))} HBAR`);
-  console.log("=== Happy path completed ===");
+  await send("2 buyer agent accepts", agent, vault, buyerVaultAbi, "accept", [market, id]);
+
+  await send("3a investor approves USDC", investor, USDC.address, erc20Abi, "approve", [market, price]);
+  await send("3b investor funds", investor, market, invoiceMarketAbi, "fund", [id]);
+  const owner = await pub.readContract({ address: contracts.invoiceReceivable, abi: invoiceReceivableAbi, functionName: "ownerOf", args: [id] });
+  console.log(`   receivable NFT #${id} owner = investor: ${owner === investor.account.address}`);
+
+  // The verifier's signature is the approval a World-verified human would trigger.
+  const nonce = contractNonce(`lifecycle-${id}-${Date.now()}`);
+  const expiry = BigInt(Math.floor(Date.now() / 1000) + 600);
+  const sig = await createApprovalSigner(key("VERIFIER"), activeChain.id).sign({ vault, invoiceId: id, amount: face, nonce, expiry });
+  console.log(`   approval signed by verifier ${verifier.address}`);
+  await send("4 buyer agent pays (approved)", agent, vault, buyerVaultAbi, "payInvoice", [market, id, encodeApproval(nonce, expiry, sig)]);
+
+  await send("5 investor claims", investor, market, invoiceMarketAbi, "claim", [id]);
+
+  const inv = (await pub.readContract({ address: market, abi: invoiceMarketAbi, functionName: "getInvoice", args: [id] })) as { status: number };
+  const after = { supplier: await bal(supplier.account.address), investor: await bal(investor.account.address), vault: await bal(vault) };
+  const d = (a: bigint, b: bigint) => `${a >= b ? "+" : "-"}${formatUsdc(a >= b ? a - b : b - a)}`;
+  console.log(`\nfinal status ${inv.status} (6 = Claimed)`);
+  console.log(`USDC change: supplier ${d(after.supplier, before.supplier)}, investor ${d(after.investor, before.investor)}, vault ${d(after.vault, before.vault)}`);
+
+  console.log("\nERC-8021 attribution (calldata of every transaction above):");
+  let ok = true;
+  for (const { step, hash } of hashes) {
+    const tx = await pub.getTransaction({ hash });
+    const has = hasBuilderSuffix(tx.input);
+    ok &&= has;
+    console.log(`${has ? "OK  " : "MISSING"} ${step.padEnd(34)} ends ...${tx.input.slice(-40)} codes=${JSON.stringify(builderCodesIn(tx.input))}`);
+  }
+  if (!ok || inv.status !== 6) process.exit(1);
 }
 
-main().catch((err) => {
-  console.error(`\nLifecycle failed: ${(err as { shortMessage?: string }).shortMessage ?? (err as Error).message}`);
+main().catch((e) => {
+  console.error((e as Error).message.split("\n")[0]);
   process.exit(1);
 });

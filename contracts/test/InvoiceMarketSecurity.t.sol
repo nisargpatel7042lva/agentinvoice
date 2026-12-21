@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {TestBase} from "./utils/TestBase.sol";
+import {UsdcTestBase, ITokenHook} from "./utils/MockUSDC.sol";
 import {InvoiceMarket} from "../src/InvoiceMarket.sol";
 import {Invoice, Status} from "../src/interfaces/IInvoiceMarket.sol";
-import {IBondIssuer} from "../src/interfaces/IBondIssuer.sol";
+import {InvoiceReceivable} from "../src/InvoiceReceivable.sol";
 
-// State machine edges, exact-value payments, reentrancy, hostile receivers and conservation of money.
-// Amounts use tinybar scale (1 HBAR = 1e8), the unit the contracts use inside the Hedera EVM.
-contract InvoiceMarketSecurityTest is TestBase {
+// State machine edges, exact token payments, reentrancy, hostile receivers and conservation of money.
+// Every payment is the USDC token (6 decimals); amounts are USDC base units.
+contract InvoiceMarketSecurityTest is UsdcTestBase {
     InvoiceMarket internal market;
 
     address internal owner = address(this);
@@ -18,7 +18,7 @@ contract InvoiceMarketSecurityTest is TestBase {
 
     function setUp() public {
         vm.warp(1_800_000_000);
-        market = new InvoiceMarket(1 days);
+        market = new InvoiceMarket(1 days, address(usdc));
     }
 
     function _create(uint256 face, uint256 price) internal returns (uint256 id) {
@@ -34,15 +34,15 @@ contract InvoiceMarketSecurityTest is TestBase {
 
     function _funded(uint256 face, uint256 price, address holder) internal returns (uint256 id) {
         id = _open(face, price);
-        vm.deal(holder, price);
+        _give(holder, price, address(market));
         vm.prank(holder);
-        market.fund{value: price}(id);
+        market.fund(id);
     }
 
     function _pay(uint256 id, uint256 face) internal {
-        vm.deal(buyerVault, face);
+        _give(buyerVault, face, address(market));
         vm.prank(buyerVault);
-        market.payInvoice{value: face}(id);
+        market.payInvoice(id);
     }
 
     // ---------- creating and accepting ----------
@@ -78,97 +78,102 @@ contract InvoiceMarketSecurityTest is TestBase {
 
     function test_a_pending_invoice_cannot_be_funded() public {
         uint256 id = _create(100, 95);
-        vm.deal(investor, 95);
+        _give(investor, 95, address(market));
         vm.prank(investor);
         vm.expectRevert(InvoiceMarket.InvoiceNotOpen.selector);
-        market.fund{value: 95}(id);
+        market.fund(id);
     }
 
     // ---------- funding ----------
 
     function test_fund_pays_the_supplier_the_price_and_records_the_holder() public {
         uint256 id = _open(100e8, 95e8);
-        vm.deal(investor, 95e8);
+        _give(investor, 95e8, address(market));
         vm.prank(investor);
-        market.fund{value: 95e8}(id);
+        market.fund(id);
 
         Invoice memory inv = market.getInvoice(id);
         assertEq(uint256(inv.status), uint256(Status.Funded), "funded");
         assertTrue(inv.holder == investor, "holder recorded");
-        assertEq(supplier.balance, 95e8, "supplier got the price");
-        assertEq(address(market).balance, 0, "the market holds nothing yet");
+        assertEq(usdc.balanceOf(supplier), 95e8, "supplier got the price");
+        assertEq(usdc.balanceOf(address(market)), 0, "the market holds nothing yet");
     }
 
-    function testFuzz_fund_needs_exactly_the_price(uint96 priceIn, uint96 sentIn) public {
+    function testFuzz_fund_moves_exactly_the_price_or_nothing(uint96 priceIn, uint96 balanceIn, uint96 allowanceIn) public {
         uint256 price = bound(priceIn, 1, 1e24);
-        uint256 sent = bound(sentIn, 0, 2e24);
-        uint256 id = _open(price + 1e8, price);
-        vm.deal(investor, sent);
-
+        uint256 balance = bound(balanceIn, 0, 2e24);
+        uint256 allowance = bound(allowanceIn, 0, 2e24);
+        uint256 id = _open(price + 1e6, price);
+        usdc.mint(investor, balance);
         vm.prank(investor);
-        if (sent != price) vm.expectRevert(InvoiceMarket.InvalidPaymentAmount.selector);
-        market.fund{value: sent}(id);
+        usdc.approve(address(market), allowance);
 
-        if (sent == price) {
-            assertEq(supplier.balance, price, "supplier paid");
+        bool enough = balance >= price && allowance >= price;
+        vm.prank(investor);
+        if (!enough) vm.expectRevert();
+        market.fund(id);
+
+        if (enough) {
+            assertEq(usdc.balanceOf(supplier), price, "supplier got exactly the price");
+            assertEq(usdc.balanceOf(investor), balance - price, "investor paid exactly the price");
         } else {
-            assertEq(uint256(market.getInvoice(id).status), uint256(Status.Open), "still open after a wrong payment");
-            assertEq(supplier.balance, 0, "supplier unpaid");
+            assertEq(uint256(market.getInvoice(id).status), uint256(Status.Open), "still open");
+            assertEq(usdc.balanceOf(supplier), 0, "supplier unpaid");
+            assertEq(usdc.balanceOf(investor), balance, "investor kept everything");
         }
     }
 
     function test_funding_twice_and_after_the_due_date_reverts() public {
         uint256 id = _funded(100, 95, investor);
-        vm.deal(address(0x2), 95);
+        _give(address(0x2), 95, address(market));
         vm.prank(address(0x2));
         vm.expectRevert(InvoiceMarket.InvoiceNotOpen.selector);
-        market.fund{value: 95}(id);
+        market.fund(id);
 
         uint256 late = _open(100, 95);
         vm.warp(block.timestamp + 8 days);
-        vm.deal(investor, 95);
+        _give(investor, 95, address(market));
         vm.prank(investor);
         vm.expectRevert(InvoiceMarket.DueDatePassed.selector);
-        market.fund{value: 95}(late);
-    }
-
-    function test_buy_is_the_same_as_fund() public {
-        uint256 id = _open(100, 95);
-        vm.deal(investor, 95);
-        vm.prank(investor);
-        market.buy{value: 95}(id);
-        assertTrue(market.getInvoice(id).holder == investor, "buy funds the invoice");
+        market.fund(late);
     }
 
     // ---------- repayment ----------
 
-    function test_only_the_buyer_vault_repays_and_only_the_exact_face() public {
+    function test_only_the_buyer_vault_repays_and_it_pays_exactly_the_face() public {
         uint256 id = _funded(100, 95, investor);
 
-        vm.deal(supplier, 100);
+        _give(supplier, 100, address(market));
         vm.prank(supplier);
         vm.expectRevert(InvoiceMarket.OnlyBuyerVault.selector);
-        market.payInvoice{value: 100}(id);
+        market.payInvoice(id);
 
-        vm.deal(buyerVault, 200);
-        vm.startPrank(buyerVault);
-        vm.expectRevert(InvoiceMarket.InvalidPaymentAmount.selector);
-        market.payInvoice{value: 99}(id);
-        vm.expectRevert(InvoiceMarket.InvalidPaymentAmount.selector);
-        market.payInvoice{value: 101}(id);
-        vm.stopPrank();
+        // A vault without enough USDC cannot repay, and nothing changes.
+        _give(buyerVault, 99, address(market));
+        vm.prank(buyerVault);
+        vm.expectRevert();
+        market.payInvoice(id);
+        assertEq(uint256(market.getInvoice(id).status), uint256(Status.Funded), "still funded");
+        assertEq(usdc.balanceOf(address(market)), 0, "nothing held");
+
+        usdc.mint(buyerVault, 101);
+        vm.prank(buyerVault);
+        market.payInvoice(id);
+        assertEq(usdc.balanceOf(buyerVault), 100, "vault paid exactly the face amount (200 - 100)");
+        assertEq(usdc.balanceOf(address(market)), 100, "market holds the repayment");
+        assertTrue(market.getInvoice(id).holder == investor, "the investor holds the receivable");
     }
 
-    function test_double_repayment_reverts_and_markPaid_is_the_same_function() public {
+    function test_double_repayment_reverts() public {
         uint256 id = _funded(100, 95, investor);
-        vm.deal(buyerVault, 200);
+        _give(buyerVault, 200, address(market));
         vm.prank(buyerVault);
-        market.markPaid{value: 100}(id);
+        market.payInvoice(id);
         assertEq(uint256(market.getInvoice(id).status), uint256(Status.Paid), "paid");
 
         vm.prank(buyerVault);
         vm.expectRevert(InvoiceMarket.InvoiceNotPayable.selector);
-        market.payInvoice{value: 100}(id);
+        market.payInvoice(id);
     }
 
     function test_a_late_invoice_can_still_be_repaid_but_a_defaulted_one_cannot() public {
@@ -183,10 +188,10 @@ contract InvoiceMarketSecurityTest is TestBase {
         market.markLate(dead);
         vm.warp(block.timestamp + 1 days + 1);
         market.markDefaulted(dead);
-        vm.deal(buyerVault, 100);
+        _give(buyerVault, 100, address(market));
         vm.prank(buyerVault);
         vm.expectRevert(InvoiceMarket.InvoiceNotPayable.selector);
-        market.payInvoice{value: 100}(dead);
+        market.payInvoice(dead);
     }
 
     function test_markLate_and_markDefaulted_timing() public {
@@ -210,60 +215,74 @@ contract InvoiceMarketSecurityTest is TestBase {
 
     // ---------- claiming and hostile receivers ----------
 
-    function test_claim_pays_the_holder_once() public {
+    function test_claim_pays_the_holder_once_and_burns_the_receivable() public {
         uint256 id = _funded(100e8, 95e8, investor);
+
+        vm.prank(investor);
+        vm.expectRevert(InvoiceMarket.InvoiceNotPaid.selector);
+        market.claim(id); // not repaid yet
+
         _pay(id, 100e8);
 
-        vm.prank(investor);
-        market.claim();
-        assertEq(investor.balance, 100e8, "holder received the face amount");
-        assertEq(address(market).balance, 0, "market emptied");
-
-        vm.prank(investor);
-        vm.expectRevert(InvoiceMarket.NothingToClaim.selector);
-        market.claim();
-
         vm.prank(supplier);
-        vm.expectRevert(InvoiceMarket.NothingToClaim.selector);
-        market.claim();
+        vm.expectRevert(InvoiceMarket.NotHolder.selector);
+        market.claim(id); // only the receivable owner
+
+        vm.prank(investor);
+        market.claim(id);
+        assertEq(usdc.balanceOf(investor), 100e8, "holder received the face amount");
+        assertEq(usdc.balanceOf(address(market)), 0, "market emptied");
+        assertTrue(InvoiceReceivable(market.receivable()).holderOf(id) == address(0), "receivable burned");
+        assertEq(uint256(market.getInvoice(id).status), uint256(Status.Claimed), "claimed");
+
+        vm.prank(investor);
+        vm.expectRevert(InvoiceMarket.InvoiceNotPaid.selector);
+        market.claim(id);
     }
 
-    function test_repayment_goes_to_the_holder_stored_at_funding_time() public {
+    function test_selling_the_receivable_moves_the_right_to_be_paid() public {
+        address buyerOfDebt = address(0xB0B);
         uint256 id = _funded(100, 95, investor);
+        InvoiceReceivable r = InvoiceReceivable(market.receivable());
+
+        vm.prank(investor);
+        r.transferFrom(investor, buyerOfDebt, id);
+        assertTrue(market.getInvoice(id).holder == buyerOfDebt, "getInvoice reports the new holder");
+
         _pay(id, 100);
-        assertEq(market.claimable(investor), 100, "credited to the stored holder");
-        assertEq(market.claimable(supplier), 0, "not to anyone else");
+        vm.prank(investor);
+        vm.expectRevert(InvoiceMarket.NotHolder.selector);
+        market.claim(id); // the seller of the receivable is no longer owed
+
+        vm.prank(buyerOfDebt);
+        market.claim(id);
+        assertEq(usdc.balanceOf(buyerOfDebt), 100, "the new holder is paid");
+    }
+
+    function test_only_the_market_mints_and_burns_receivables() public {
+        InvoiceReceivable r = InvoiceReceivable(market.receivable());
+        vm.prank(investor);
+        vm.expectRevert(InvoiceReceivable.OnlyMarket.selector);
+        r.mint(investor, 999);
+        uint256 id = _funded(100, 95, investor);
+        vm.prank(investor);
+        vm.expectRevert(InvoiceReceivable.OnlyMarket.selector);
+        r.burn(id);
     }
 
     function test_claim_cannot_be_reentered() public {
         ReentrantHolder holder = new ReentrantHolder(market);
-        uint256 id = _open(100e8, 95e8);
-        vm.deal(address(holder), 95e8);
-        holder.fundInvoice(id, 95e8);
-        _pay(id, 100e8);
+        uint256 id = _open(100e6, 95e6);
+        _give(address(holder), 95e6, address(market));
+        holder.fundInvoice(id);
+        _pay(id, 100e6);
 
-        holder.claimNow();
-        assertEq(address(holder).balance, 100e8, "paid exactly once");
+        usdc.setCallsBack(address(holder), true); // the token calls the holder on receipt; it tries to claim again
+        holder.claimNow(id);
+        assertEq(usdc.balanceOf(address(holder)), 100e6, "paid exactly once");
         assertTrue(holder.reentryBlocked(), "the nested claim was refused");
         assertTrue(!holder.reentrySucceeded(), "the nested claim did not succeed");
-        assertEq(address(market).balance, 0, "market emptied");
-    }
-
-    function test_a_supplier_that_rejects_payment_blocks_only_its_own_funding() public {
-        RejectingSupplier bad = new RejectingSupplier();
-        vm.prank(address(bad));
-        uint256 id = market.createInvoice(buyerVault, 100, 95, uint64(block.timestamp + 7 days), bytes32(uint256(5)));
-        vm.prank(buyerVault);
-        market.acceptInvoice(id);
-
-        vm.deal(investor, 95);
-        vm.prank(investor);
-        vm.expectRevert(InvoiceMarket.TransferFailed.selector);
-        market.fund{value: 95}(id);
-
-        assertEq(uint256(market.getInvoice(id).status), uint256(Status.Open), "invoice unchanged");
-        assertEq(investor.balance, 95, "the investor keeps their money");
-        assertEq(address(market).balance, 0, "nothing stuck in the market");
+        assertEq(usdc.balanceOf(address(market)), 0, "market emptied");
     }
 
     function test_a_supplier_cannot_reenter_fund_to_steal() public {
@@ -273,51 +292,15 @@ contract InvoiceMarketSecurityTest is TestBase {
         vm.prank(buyerVault);
         market.acceptInvoice(id);
         evil.setTarget(id);
+        usdc.setCallsBack(address(evil), true);
 
-        vm.deal(investor, 95);
+        _give(investor, 190, address(market));
         vm.prank(investor);
-        market.fund{value: 95}(id);
+        market.fund(id);
 
-        assertEq(address(evil).balance, 95, "supplier received the price once");
+        assertEq(usdc.balanceOf(address(evil)), 95, "supplier received the price once");
+        assertEq(usdc.balanceOf(investor), 95, "the investor paid once");
         assertTrue(evil.reentryBlocked(), "the nested fund was refused");
-    }
-
-    // ---------- bond issuer hook and admin ----------
-
-    function test_a_reverting_bond_issuer_blocks_funding_and_only_the_owner_sets_it() public {
-        RevertingIssuer issuer = new RevertingIssuer();
-        vm.prank(supplier);
-        vm.expectRevert(InvoiceMarket.OnlyOwnerOrIssuer.selector);
-        market.setBondIssuer(address(issuer));
-
-        market.setBondIssuer(address(issuer));
-        uint256 id = _open(100, 95);
-        vm.deal(investor, 95);
-        vm.prank(investor);
-        vm.expectRevert(bytes("issuer down"));
-        market.fund{value: 95}(id);
-        assertEq(uint256(market.getInvoice(id).status), uint256(Status.Open), "still open");
-
-        market.setBondIssuer(address(0)); // owner can switch the hook off
-        vm.prank(investor);
-        market.fund{value: 95}(id);
-    }
-
-    function test_confirmIssued_is_restricted_and_needs_a_funded_invoice() public {
-        uint256 id = _open(100, 95);
-        vm.expectRevert(InvoiceMarket.InvoiceNotFunded.selector);
-        market.confirmIssued(id, address(0xB0AD));
-
-        vm.deal(investor, 95);
-        vm.prank(investor);
-        market.fund{value: 95}(id);
-
-        vm.prank(supplier);
-        vm.expectRevert(InvoiceMarket.OnlyOwnerOrIssuer.selector);
-        market.confirmIssued(id, address(0xB0AD));
-
-        market.confirmIssued(id, address(0xB0AD));
-        assertTrue(market.getInvoice(id).bond == address(0xB0AD), "bond recorded");
     }
 
     // ---------- conservation of money ----------
@@ -329,17 +312,17 @@ contract InvoiceMarketSecurityTest is TestBase {
         if (price == 0) price = 1;
 
         uint256 id = _funded(face, price, investor);
-        assertEq(supplier.balance, price, "supplier got the price");
+        assertEq(usdc.balanceOf(supplier), price, "supplier got the price");
         _pay(id, face);
         vm.prank(investor);
-        market.claim();
+        market.claim(id);
 
-        assertEq(investor.balance, face, "holder got the face amount");
-        assertEq(address(market).balance, 0, "the market keeps nothing");
+        assertEq(usdc.balanceOf(investor), face, "holder got the face amount");
+        assertEq(usdc.balanceOf(address(market)), 0, "the market keeps nothing");
     }
 }
 
-contract ReentrantHolder {
+contract ReentrantHolder is ITokenHook {
     InvoiceMarket internal immutable market;
     bool public reentryBlocked;
     bool public reentrySucceeded;
@@ -348,16 +331,19 @@ contract ReentrantHolder {
         market = m;
     }
 
-    function fundInvoice(uint256 id, uint256 price) external {
-        market.fund{value: price}(id);
+    function fundInvoice(uint256 id) external {
+        market.fund(id);
     }
 
-    function claimNow() external {
-        market.claim();
+    uint256 internal claimId;
+
+    function claimNow(uint256 id) external {
+        claimId = id;
+        market.claim(id);
     }
 
-    receive() external payable {
-        try market.claim() {
+    function onTokenReceived() external {
+        try market.claim(claimId) {
             reentrySucceeded = true;
         } catch {
             reentryBlocked = true;
@@ -365,7 +351,7 @@ contract ReentrantHolder {
     }
 }
 
-contract ReentrantSupplier {
+contract ReentrantSupplier is ITokenHook {
     InvoiceMarket internal immutable market;
     uint256 internal target;
     bool public reentryBlocked;
@@ -378,21 +364,10 @@ contract ReentrantSupplier {
         target = id;
     }
 
-    receive() external payable {
-        try market.fund{value: 0}(target) {} catch {
+    function onTokenReceived() external {
+        try market.fund(target) {} catch {
             reentryBlocked = true;
         }
     }
 }
 
-contract RejectingSupplier {
-    receive() external payable {
-        revert("no thanks");
-    }
-}
-
-contract RevertingIssuer is IBondIssuer {
-    function issue(address, uint256) external pure override {
-        revert("issuer down");
-    }
-}

@@ -28,7 +28,6 @@ function invoice(over: Partial<ChainInvoice> = {}): ChainInvoice {
     price: 95n,
     dueDate: 2_000_000_000n,
     status: 1,
-    bond: ZERO,
     holder: ZERO,
     evidenceHash: EVIDENCE,
     ...over,
@@ -81,15 +80,14 @@ describe("indexer with the real InvoiceMarket events", () => {
     expect(count("invoices")).toBe(1);
   });
 
-  it("never reads the address in Claimed(address indexed, uint256) as an invoice id", async () => {
-    const investor = `0x${"0".repeat(24)}3c44cdddb6a900fa2b585dd299e03d12fa4293bc` as Hex; // an address padded to a topic
-    const claimed: RawLog = { txHash: "0xd", logIndex: 0, blockNumber: 95n, topics: [sigTopic("Claimed(address,uint256)"), investor], data: "0x" };
-    const { reader, calls } = fakeReader({ logs: [claimed] });
+  it("reads the id from InvoiceClaimed and refreshes that invoice (claimed, holder cleared)", async () => {
+    const claimed: RawLog = { txHash: "0xd", logIndex: 0, blockNumber: 95n, topics: [sigTopic("InvoiceClaimed(uint256,address,uint256)"), idTopic(1)], data: "0x" };
+    const { reader, calls } = fakeReader({ logs: [claimed], invoices: { 1: invoice({ status: 6, holder: ZERO }) } });
     await createIndexer({ db, reader, startBlock: 90n, now: () => 1, sleep }).pollOnce();
 
-    expect(db.prepare("SELECT name, invoice_id FROM events").all()).toEqual([{ name: "Claimed", invoice_id: null }]);
-    expect(calls.getInvoice).toEqual([]);
-    expect(count("invoices")).toBe(0);
+    expect(db.prepare("SELECT name, invoice_id FROM events").all()).toEqual([{ name: "InvoiceClaimed", invoice_id: "1" }]);
+    expect(calls.getInvoice).toEqual([1]);
+    expect(db.prepare("SELECT status, holder FROM invoices WHERE id = '1'").get()).toEqual({ status: "Claimed", holder: null });
   });
 
   it("does not create a row for an id the chain does not have (all-zero invoice)", async () => {
@@ -131,7 +129,7 @@ describe("indexer", () => {
 
     expect(count("events")).toBe(1);
     const row = db.prepare("SELECT * FROM invoices WHERE id = '1'").get() as Record<string, unknown>;
-    expect(row).toMatchObject({ supplier: SUPPLIER, buyer_vault: VAULT, face_amount: "100", price: "95", status: "Open", bond: null, holder: null, source: "chain" });
+    expect(row).toMatchObject({ supplier: SUPPLIER, buyer_vault: VAULT, face_amount: "100", price: "95", status: "Open", holder: null, source: "chain" });
     expect(getLastSyncedAt(db)).toBe(1000);
   });
 
@@ -176,7 +174,7 @@ describe("indexer", () => {
     await ix.pollOnce();
 
     state.head = 110;
-    state.invoices[1] = invoice({ status: 2, holder: HOLDER, bond: ZERO });
+    state.invoices[1] = invoice({ status: 2, holder: HOLDER });
     state.logs.push(log(105, 0, 1, "0xfunded"));
     await ix.pollOnce();
 

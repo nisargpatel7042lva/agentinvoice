@@ -1,22 +1,23 @@
-// Real x402 on Hedera: request → 402 challenge → check our spending policy → sign an HBAR transfer → retry → settled.
-// Follows Hedera's x402 guide (native-services-js/x402-payments): amounts in tinybars, asset "0.0.0", payTo is a 0.0.x
-// account id, and a facilitator (e.g. Blocky402) co-signs as fee payer and submits.
-// Import from "@invoiceagent/shared/payAndGet" (agents and scripts only): it pulls in the Hedera SDK, which the
-// website must not bundle.
+// Real x402 on Base: request -> 402 challenge -> check our spending policy -> sign a USDC authorization -> retry -> settled.
+// Exact scheme on EVM: the payer signs an EIP-3009 transferWithAuthorization for USDC (no gas, no approve), and the
+// facilitator submits it. Amounts are USDC base units (6 decimals); networks are CAIP-2 ids (eip155:84532 / eip155:8453).
+// Import from "@invoiceagent/shared/payAndGet" (agents and scripts only).
 import { x402Client, x402HTTPClient } from "@x402/core/client";
-import { createClientHederaSigner, PrivateKey } from "@x402/hedera";
-import { ExactHederaScheme } from "@x402/hedera/exact/client";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { privateKeyToAccount } from "viem/accounts";
+import { activeChain } from "./chain";
 import type { PayPolicy } from "./types";
+import { USDC_BY_CHAIN } from "./usdc";
 
 type PaymentRequired = ReturnType<x402HTTPClient["getPaymentRequiredResponse"]>;
 type Requirement = PaymentRequired["accepts"][number];
 
 export interface PayAndGetOptions {
-  /** Spending rules. Amounts in tinybars; allowedPayTo are Hedera account ids (0.0.x). */
+  /** Spending rules. Amounts in USDC base units (6 decimals); allowedPayTo are 0x addresses. */
   policy?: Partial<PayPolicy>;
-  /** The payer's Hedera account id (0.0.x) and its ECDSA private key (hex). */
-  accountId?: string;
+  /** The payer's private key (0x + 64 hex). Only used to sign the payment authorization. */
   privateKey?: string;
+  /** CAIP-2 network to pay on. Defaults to the active chain. */
   network?: string;
   onAudit?: (event: { type: string; url: string; amount?: string; reason?: string; txId?: string }) => Promise<void> | void;
   /** Injection points for tests. */
@@ -36,18 +37,23 @@ export function resetSpentTodayForTesting(): void {
   spend = { day: Math.floor(Date.now() / 86_400_000), spent: 0n };
 }
 
-function makeSigner(opts: PayAndGetOptions, network: string) {
-  if (!opts.accountId || !opts.privateKey) return null;
-  const key = PrivateKey.fromStringECDSA(opts.privateKey.replace(/^0x/, ""));
-  const signer = createClientHederaSigner(opts.accountId, key, { network: network as `${string}:${string}` });
-  const http = new x402HTTPClient(new x402Client().register("hedera:*", new ExactHederaScheme(signer)));
+function makeSigner(opts: PayAndGetOptions) {
+  if (!opts.privateKey || !/^0x[0-9a-fA-F]{64}$/.test(opts.privateKey)) return null;
+  const account = privateKeyToAccount(opts.privateKey as `0x${string}`);
+  const http = new x402HTTPClient(new x402Client().register("eip155:*", new ExactEvmScheme(account)));
   return async (pr: PaymentRequired) => http.encodePaymentSignatureHeader(await http.createPaymentPayload(pr));
+}
+
+function usdcOn(network: string): string | undefined {
+  const id = Number(network.split(":")[1]);
+  return USDC_BY_CHAIN[id];
 }
 
 /** Policy check on the real requirement, before anything is signed. Returns a refusal reason or null. */
 function refuse(req: Requirement, url: URL, policy: Partial<PayPolicy> | undefined, network: string): string | null {
   if (req.network !== network) return `Network ${req.network} is not ${network}`;
-  if (req.asset !== "0.0.0") return `Asset ${req.asset} is not native HBAR`;
+  const usdc = usdcOn(network);
+  if (!usdc || req.asset.toLowerCase() !== usdc.toLowerCase()) return `Asset ${req.asset} is not USDC on ${network}`;
   const amount = BigInt(req.amount);
   if (policy?.allowedHosts?.length && !policy.allowedHosts.some((h) => h === url.host || h === url.hostname)) return `Host ${url.hostname} not allowed by policy`;
   if (policy?.perCallCap && amount > BigInt(policy.perCallCap)) return `Requested payment ${amount} exceeds per-call cap ${policy.perCallCap}`;
@@ -58,7 +64,7 @@ function refuse(req: Requirement, url: URL, policy: Partial<PayPolicy> | undefin
 
 export async function payAndGet<T>(url: string, opts: PayAndGetOptions = {}): Promise<PayAndGetResult<T>> {
   const f = opts.fetch ?? fetch;
-  const network = opts.network ?? "hedera:testnet";
+  const network = opts.network ?? activeChain.network;
   let target: URL;
   try {
     target = new URL(url);
@@ -97,8 +103,8 @@ export async function payAndGet<T>(url: string, opts: PayAndGetOptions = {}): Pr
     return { ok: false, reason };
   }
 
-  const sign = opts.signPayment ?? makeSigner(opts, network);
-  if (!sign) return { ok: false, reason: "No payer configured: set the Hedera account id and private key" };
+  const sign = opts.signPayment ?? makeSigner(opts);
+  if (!sign) return { ok: false, reason: "No payer configured: set the payer's private key" };
 
   let headers: Record<string, string>;
   try {
@@ -109,15 +115,25 @@ export async function payAndGet<T>(url: string, opts: PayAndGetOptions = {}): Pr
 
   const paid = await f(url, { headers });
   if (!paid.ok) {
-    await opts.onAudit?.({ type: "x402.failed", url, amount: req.amount, reason: `HTTP ${paid.status}` });
-    return { ok: false, status: paid.status, reason: `Paid request failed with HTTP ${paid.status}` };
+    // A refused payment comes back as a fresh 402 whose challenge carries the facilitator's reason.
+    const body = await paid.clone().json().catch(() => undefined);
+    const why = (() => {
+      try {
+        return reader.getPaymentRequiredResponse((h) => paid.headers.get(h), body).error ?? "";
+      } catch {
+        return "";
+      }
+    })();
+    const reason = `Paid request failed with HTTP ${paid.status}${why ? `: ${why}` : ""}`;
+    await opts.onAudit?.({ type: "x402.failed", url, amount: req.amount, reason });
+    return { ok: false, status: paid.status, reason };
   }
 
   let txId: string | undefined;
   try {
     txId = reader.getPaymentSettleResponse((h) => paid.headers.get(h)).transaction || undefined;
   } catch {
-    txId = undefined; // settled resource without a receipt header: still paid, just no tx id to show
+    txId = undefined; // settled resource without a receipt header: still paid, just no tx hash to show
   }
   spend.spent = getSpentToday() + BigInt(req.amount);
   await opts.onAudit?.({ type: "x402.payment", url, amount: req.amount, txId });

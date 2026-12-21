@@ -10,9 +10,9 @@ import { parseEventLogs } from "viem";
 import { buyerVaultAbi, contracts, invoiceMarketAbi, parseUnits } from "@invoiceagent/shared";
 import { createInvoice, invoiceDescriptionMessage, lookupBuyer, setInvoiceDescription } from "@/app/actions";
 import { toast } from "@/components/ToastHost";
-import { explainTxError } from "@/lib/useChainTx";
-import { hederaTestnet, wagmiConfig } from "@/lib/wagmi";
-import type { BuyerLookup } from "@/lib/ens";
+import { builderSuffix, explainTxError } from "@/lib/useChainTx";
+import { appChain, wagmiConfig } from "@/lib/wagmi";
+import type { BuyerLookup } from "@/lib/buyerLookup";
 import { useAction } from "@/components/ActionButton";
 import { Button, Card } from "@/components/ui";
 import { copy } from "@/lib/copy";
@@ -45,7 +45,7 @@ export function SupplierForm({ aside }: { aside?: React.ReactNode }) {
   const { signMessageAsync } = useSignMessage();
   const [mining, setMining] = useState(false);
 
-  // The buyer is looked up live: a 0x vault address as typed, or an ENS name read from Sepolia (mock mode: the sample name).
+  // The buyer is looked up live: a 0x vault address as typed, or a handle read from AgentRegistry on Base.
   const typed = buyer.trim();
   const [lookup, setLookup] = useState<{ for: string; result: BuyerLookup | "loading" }>({ for: "", result: "loading" });
   useEffect(() => {
@@ -70,7 +70,7 @@ export function SupplierForm({ aside }: { aside?: React.ReactNode }) {
     abi: buyerVaultAbi,
     functionName: "allowedSupplier",
     args: address ? [address] : undefined,
-    chainId: hederaTestnet.id,
+    chainId: appChain.id,
     query: { enabled: Boolean(resolved && address) },
   });
   const ready = !!resolved && !!evidence && !!face && !!price && !!due && !!description.trim();
@@ -96,15 +96,15 @@ export function SupplierForm({ aside }: { aside?: React.ReactNode }) {
         abi: invoiceMarketAbi,
         functionName: "createInvoice",
         args: [vault, faceAmount, priceAmount, BigInt(dueDate), evidenceHash],
-        chainId: hederaTestnet.id,
-        gas: 600_000n, // Hedera under-estimates; a fixed limit above the real use
+        chainId: appChain.id,
+        dataSuffix: builderSuffix(), // our Base Builder Code (ERC-8021); wagmi ignores a config-level suffix for connector sends
       });
-      const receipt = await waitForTransactionReceipt(wagmiConfig, { hash, chainId: hederaTestnet.id });
+      const receipt = await waitForTransactionReceipt(wagmiConfig, { hash, chainId: appChain.id });
       if (receipt.status !== "success") throw new Error("The transaction was reverted.");
       const created = parseEventLogs({ abi: invoiceMarketAbi, logs: receipt.logs, eventName: "InvoiceCreated" })[0] as { args?: { id?: bigint } } | undefined;
       const id = created?.args?.id?.toString();
       if (!id || !address) throw new Error("Created, but could not read the invoice number. Check your profile.");
-      toast("success", `Invoice #${id} created on Hedera testnet. Saving the description…`);
+      toast("success", `Invoice #${id} created on Base. Saving the description…`);
       // The description is off-chain: sign it so only the real supplier can attach it, retrying until the indexer has seen the invoice.
       const text = description.trim();
       const msg = await invoiceDescriptionMessage(id, address, text);
@@ -156,7 +156,7 @@ export function SupplierForm({ aside }: { aside?: React.ReactNode }) {
           ) : (
             typed && (
               <span className="mt-1.5 block text-xs font-normal text-ink-muted">
-                {current === "loading" ? "Checking ENS…" : current.kind === "unreachable" ? "ENS is not reachable right now. Try again, or paste the buyer vault's 0x address." : copy.error.ensNotFound}
+                {current === "loading" ? "Checking the registry…" : current.kind === "unreachable" ? "The agent registry is not reachable right now. Try again, or paste the buyer vault's 0x address." : copy.error.ensNotFound}
               </span>
             )
           )}
@@ -168,11 +168,11 @@ export function SupplierForm({ aside }: { aside?: React.ReactNode }) {
         )}
         <div className="grid gap-5 sm:grid-cols-2">
           <label className={label}>
-            {copy.supplier.faceLabel} (HBAR)
+            {copy.supplier.faceLabel} (USDC)
             <input className={input} inputMode="decimal" value={face} onChange={(e) => setFace(e.target.value)} placeholder="10" />
           </label>
           <label className={label}>
-            {copy.supplier.priceLabel} (HBAR)
+            {copy.supplier.priceLabel} (USDC)
             <input className={input} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="9.5" />
           </label>
         </div>

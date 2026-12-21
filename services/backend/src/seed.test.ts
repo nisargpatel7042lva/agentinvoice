@@ -6,7 +6,7 @@ import { removeSeed, seedDemoInvoices } from "./seed.js";
 describe("seedDemoInvoices", () => {
   it("inserts one clearly labelled DEMO row per status, tagged source=seed", async () => {
     const app = buildApp({ dbPath: ":memory:" });
-    expect(seedDemoInvoices(app.db)).toBe(6);
+    expect(seedDemoInvoices(app.db)).toBe(7);
 
     const rows = app.db.prepare("SELECT status, source, description FROM invoices ORDER BY id").all() as { status: string; source: string; description: string }[];
     expect(rows.map((r) => r.status)).toEqual([...STATUSES]);
@@ -27,9 +27,9 @@ describe("seedDemoInvoices", () => {
       .run();
     seedDemoInvoices(app.db);
     expect(seedDemoInvoices(app.db)).toBe(0);
-    expect((app.db.prepare("SELECT COUNT(*) AS n FROM invoices").get() as { n: number }).n).toBe(7);
+    expect((app.db.prepare("SELECT COUNT(*) AS n FROM invoices").get() as { n: number }).n).toBe(8);
 
-    expect(removeSeed(app.db)).toBe(6);
+    expect(removeSeed(app.db)).toBe(7);
     expect(app.db.prepare("SELECT id, source FROM invoices").all()).toEqual([{ id: "1", source: "chain" }]);
     await app.close();
   });

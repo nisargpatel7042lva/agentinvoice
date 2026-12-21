@@ -68,7 +68,7 @@ export function approvalRoutes(app: FastifyInstance, world: WorldOptions | undef
       | { id: string; buyer_vault: string; face_amount: string; status: string }
       | undefined;
     if (!invoice) return reply.code(404).send({ error: "invoice_not_found" });
-    if (invoice.status === "Paid" || invoice.status === "Defaulted") return reply.code(409).send({ error: "invoice_closed" });
+    if (invoice.status === "Paid" || invoice.status === "Claimed" || invoice.status === "Defaulted") return reply.code(409).send({ error: "invoice_closed" });
 
     // The vault and the amount come from the invoice, never from the client.
     const approvalId = randomUUID();

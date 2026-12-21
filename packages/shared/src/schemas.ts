@@ -32,7 +32,6 @@ export const InvoiceSchema = z.object({
   price: AmountSchema,
   dueDate: z.number().int(),
   status: StatusSchema,
-  bond: AddressSchema.nullable(),
   holder: AddressSchema.nullable(),
   evidenceHash: Hash32Schema,
   description: z.string(),
@@ -40,9 +39,9 @@ export const InvoiceSchema = z.object({
 export const InvoiceListSchema = z.array(InvoiceSchema);
 
 export const AuditEventSchema = z.object({
-  topicId: z.string().regex(/^\d+\.\d+\.\d+$/),
-  sequenceNumber: z.number().int().nonnegative(),
-  consensusTimestamp: z.string().regex(/^\d+\.\d+$/),
+  seq: z.number().int().nonnegative(),
+  ts: z.number().int().nonnegative(),
+  payloadHash: z.string(),
   type: z.string(),
   invoiceId: z.string().nullable(),
   data: z.record(z.string(), z.unknown()),
@@ -131,48 +130,9 @@ export const BuyerScoreSchema = z.object({
   credit: CreditReportSchema.optional(),
 }) satisfies z.ZodType<BuyerScore>;
 
-/** Read-only SaucerSwap status for the treasury UI (no secrets). */
-export const SaucerSwapStatusSchema = z.object({
-  network: z.literal("testnet"),
-  usdc: z.object({
-    tokenId: z.string(),
-    symbol: z.string(),
-    decimals: z.number().int(),
-    label: z.string(),
-    caveat: z.string(),
-    circleOfficialTokenId: z.string(),
-  }),
-  contracts: z.object({
-    whbarTokenId: z.string(),
-    quoterV2: z.string(),
-    swapRouter: z.string(),
-  }),
-  operator: z
-    .object({
-      accountId: z.string(),
-      hbarTinybar: AmountSchema,
-      usdcBaseUnits: AmountSchema,
-      usdcAssociated: z.boolean(),
-    })
-    .optional(),
-  dryRun: z.boolean(),
-});
-
-export const SaucerSwapQuoteSchema = z.object({
-  ok: z.literal(true),
-  amountInTinybar: AmountSchema,
-  amountOut: AmountSchema,
-  amountOutMinimum: AmountSchema,
-  fee: z.number().int(),
-  tokenOut: z.string(),
-  quotedAt: z.number().int(),
-  expiresAt: z.number().int(),
-  usdcLabel: z.string(),
-  caveat: z.string(),
-});
 
 
-/** GET /api/agents: the vault -> ENS name pairs buyers registered on the website. */
+/** GET /api/agents: the vault -> handle pairs registered in AgentRegistry. */
 export const AgentListSchema = z.object({ agents: z.array(z.object({ vault: AddressSchema, name: z.string(), owner: AddressSchema })) });
 
 /** GET /api/invoices/:id/approval: the World-approved, verifier-signed payment approval for BuyerVault.payInvoice. */

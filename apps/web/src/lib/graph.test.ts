@@ -17,10 +17,10 @@ describe("buildGraph", () => {
     expect(new Set(g.nodes.map((n) => n.id)).size).toBe(g.nodes.length);
   });
 
-  it("aggregates invoices per pair: count, HBAR and worst health", () => {
+  it("aggregates invoices per pair: count, USDC and worst health", () => {
     const owes = linkOf("owes", "cloudline-gpu.eth", "buyer-agent.eth")!;
     expect(owes.count).toBe(2); // #12, #13
-    expect(owes.hbar).toBe(210);
+    expect(owes.usd).toBe(210);
     expect(owes.health).toBe("good");
     expect(linkOf("owes", "acme-labelling.eth", "globex-agent.eth")!.health).toBe("default"); // #19
     expect(linkOf("owes", "dataforge.eth", "northwind-agent.eth")!.health).toBe("late"); // #15 paid, #16 late

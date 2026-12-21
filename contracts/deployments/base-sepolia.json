@@ -1,0 +1,43 @@
+{
+  "chainId": 84532,
+  "network": "base-sepolia",
+  "deployedAt": "2026-12-15",
+  "startBlock": 71953894,
+  "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "contracts": {
+    "InvoiceMarket": {
+      "address": "0x5c69894d30E2dcB9A222ecf51f215485B56B126d",
+      "tx": "0x769284f87619bd58655d9ccb6eeed3beb260f0cfeb9564580006256e97c7bbe3",
+      "gracePeriodSeconds": 86400
+    },
+    "InvoiceReceivable": {
+      "address": "0x58f5d5611E09C2b656162d6a80254161393BEFa0",
+      "deployedBy": "InvoiceMarket constructor"
+    },
+    "AgentRegistry": {
+      "address": "0x17E03d7008661d0CC88ffdCB74ED98Fdb4aC6957",
+      "tx": "0x014ef31efef0faf9dd6687c23fac2e05f28e25882e048a407403f4c065de0b02"
+    },
+    "BuyerEscrow": {
+      "address": "0x0d3ECe26108fBf1dC58ef7AcDf64d2eCef1669F4",
+      "tx": "0x4f2414c84225dc9d08828f0b5d051af99082abcf619b469b54a528ad7bc8c27b"
+    }
+  },
+  "vaults": {
+    "acme-buyer": {
+      "address": "0xD01A56Ad0e6626D48D199f093AC11623f9989722",
+      "owner": "0x158550b73BbB8D2343786F0A5619e66054022773",
+      "agent": "0x73D9a474Ea77D9C91145c36e1dF6b87B09902803",
+      "verifier": "0xF23E862AF58FCFf0bDB00dc8d7EbDF8B45Df0FBB",
+      "dailyLimit": "15000000",
+      "approvalThreshold": "5000000",
+      "creditDays": 90,
+      "txs": [
+        "0x23d5a498505a6e85f02cdebc7dc75df3847541f8e5e2d9ac147e94497ca92698",
+        "0x3bf96b50350f4f983c9ccd27808cc7aa684f7159851ee8bb86003ba5965401c1",
+        "0x81e5ad638e6ff5c33e73341ab96906d95002b1d44801a1b16365ad2b2f237444"
+      ]
+    }
+  },
+  "verified": { "basescan": true, "sourcify": true }
+}

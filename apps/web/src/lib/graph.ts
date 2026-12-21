@@ -12,7 +12,7 @@ export interface GraphNode {
   name: string;
   role: Role;
   band?: ScoreBand;
-  volume: number; // HBAR of invoices touching this party
+  volume: number; // USDC of invoices touching this party
   invoices: number;
 }
 
@@ -22,7 +22,7 @@ export interface GraphLink {
   target: string;
   kind: LinkKind;
   count: number;
-  hbar: number;
+  usd: number;
   health: Health;
 }
 
@@ -37,7 +37,7 @@ const RANK: Record<Health, number> = { open: 0, good: 1, late: 2, default: 3 };
 const healthOf = (inv: Invoice): Health =>
   inv.status === "Defaulted" ? "default" : inv.status === "Late" ? "late" : inv.status === "Paid" ? "good" : "open";
 const worse = (a: Health, b: Health) => (RANK[b] > RANK[a] ? b : a);
-const hbar = (amount: string) => Number(formatUnits(amount));
+const usd = (amount: string) => Number(formatUnits(amount));
 
 export function buildGraph(invoices: Invoice[], look: Lookup): { nodes: GraphNode[]; links: GraphLink[] } {
   const nodes = new Map<string, GraphNode>();
@@ -59,19 +59,19 @@ export function buildGraph(invoices: Invoice[], look: Lookup): { nodes: GraphNod
     const id = `${kind}:${from.id}->${to.id}`;
     let l = links.get(id);
     if (!l) {
-      l = { id, source: from.id, target: to.id, kind, count: 0, hbar: 0, health: "open" };
+      l = { id, source: from.id, target: to.id, kind, count: 0, usd: 0, health: "open" };
       links.set(id, l);
     }
     if (inv) {
       l.count += 1;
-      l.hbar += hbar(inv.faceAmount);
+      l.usd += usd(inv.faceAmount);
       l.health = worse(l.health, healthOf(inv));
     }
     return l;
   };
 
   for (const inv of invoices) {
-    const face = hbar(inv.faceAmount);
+    const face = usd(inv.faceAmount);
     const supplier = node(inv.supplier, "supplier");
     const buyer = node(inv.buyerVault, "buyer");
     supplier.volume += face;
@@ -97,7 +97,7 @@ export function buildGraph(invoices: Invoice[], look: Lookup): { nodes: GraphNod
     sponsor.invoices += buyer.invoices;
     const l = link(sponsor, buyer, "sponsors");
     l.count = buyer.invoices;
-    l.hbar = buyer.volume;
+    l.usd = buyer.volume;
     l.health = [...links.values()].filter((x) => x.target === buyer.id && x.kind === "owes").reduce<Health>((h, x) => worse(h, x.health), "open");
   }
 

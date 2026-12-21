@@ -31,7 +31,7 @@ describe("spec v2 fixtures", () => {
 
   it("returns audit events newest first", () => {
     AuditListSchema.parse(auditFixtures);
-    const seq = auditFixtures.map((e) => e.sequenceNumber);
+    const seq = auditFixtures.map((e) => e.seq);
     expect(seq).toEqual([...seq].sort((a, b) => b - a));
   });
 

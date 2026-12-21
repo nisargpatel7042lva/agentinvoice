@@ -41,9 +41,8 @@ export const sampleParties: Party[] = [
 const byAddress = new Map(sampleParties.map((p) => [p.address, p]));
 export const partyOf = (a: string): Party | undefined => byAddress.get(a.toLowerCase() as Address);
 
-const BOND = "0x4444444444444444444444444444444444444444" as Address;
 const hash = (n: number) => `0x${n.toString(16).padStart(64, "0")}` as const;
-const HBAR = (n: number) => String(Math.round(n * 1e8));
+const USDC = (n: number) => String(Math.round(n * 1e6));
 
 type Seed = [id: number, supplier: string, buyer: string, face: number, price: number, due: number, status: Invoice["status"], holder?: string, desc?: string];
 
@@ -85,11 +84,10 @@ export const sampleNetworkInvoices: Invoice[] = seeds.map(([id, s, b, face, pric
   id: String(id),
   supplier: full(s),
   buyerVault: full(b),
-  faceAmount: HBAR(face),
-  price: HBAR(price),
+  faceAmount: USDC(face),
+  price: USDC(price),
   dueDate: due,
   status,
-  bond: holder ? BOND : null,
   holder: holder ? full(holder) : null,
   evidenceHash: hash(id),
   description: desc ?? `Sample invoice #${id}`,

@@ -34,7 +34,7 @@ describe("GET /api/invoices", () => {
     expect(res.statusCode).toBe(200);
     expect(body.map((i) => i.id)).toEqual(["10", "2", "1"]);
     expect(body[0]?.description).toBe("DEMO: sample invoice");
-    expect(body[1]).toMatchObject({ status: "Funded", bond: null, holder: null, dueDate: 2000000000 });
+    expect(body[1]).toMatchObject({ status: "Funded", holder: null, dueDate: 2000000000 });
   });
 
   it("filters by status, supplier and buyer vault", async () => {
@@ -107,7 +107,6 @@ describe("POST /api/invoices", () => {
             price: args.price,
             dueDate: args.dueDate,
             status: 0,
-            bond: "0x0000000000000000000000000000000000000000" as `0x${string}`,
             holder: "0x0000000000000000000000000000000000000000" as `0x${string}`,
             evidenceHash: args.evidenceHash,
           },
@@ -134,7 +133,7 @@ describe("POST /api/invoices", () => {
     expect(res.statusCode).toBe(201);
     const inv = InvoiceSchema.parse(res.json());
 
-    expect(inv).toMatchObject({ id: "5", status: "Pending", buyerVault: VAULT_A, faceAmount: "1000000", price: "950000", dueDate: 4_000_000_000, description: "Printing job #42", bond: null, holder: null });
+    expect(inv).toMatchObject({ id: "5", status: "Pending", buyerVault: VAULT_A, faceAmount: "1000000", price: "950000", dueDate: 4_000_000_000, description: "Printing job #42", holder: null });
     expect(calls).toEqual([{ buyerVault: VAULT_A, faceAmount: 1000000n, price: 950000n, dueDate: 4000000000n, evidenceHash: BODY.evidenceHash }]);
 
     const again = await app.inject({ method: "GET", url: "/api/invoices/5" });

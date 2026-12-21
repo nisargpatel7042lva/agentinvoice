@@ -10,15 +10,15 @@ import { toast } from "@/components/ToastHost";
 import { cn } from "@/lib/cn";
 import { copy } from "@/lib/copy";
 import { shortHex } from "@/lib/format";
-import { hederaTestnet } from "@/lib/wagmi";
+import { appChain } from "@/lib/wagmi";
 
-/** Real wallet connection: browser wallets on Hedera testnet. */
+/** Real wallet connection: browser wallets on Base. */
 export function WalletButton() {
   const { address, chainId, isConnected, isConnecting, isReconnecting } = useAccount();
   const { connectors, connect, isPending } = useConnect();
   const { disconnect } = useDisconnect();
   const { switchChain, isPending: switching } = useSwitchChain();
-  const { data: balance } = useBalance({ address, chainId: hederaTestnet.id, query: { enabled: !!address } });
+  const { data: balance } = useBalance({ address, chainId: appChain.id, query: { enabled: !!address } });
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
@@ -76,7 +76,7 @@ export function WalletButton() {
                 onClick={() => {
                   setOpen(false);
                   connect(
-                    { connector: c, chainId: hederaTestnet.id },
+                    { connector: c, chainId: appChain.id },
                     { onError: (e) => toast("error", e.message.includes("rejected") ? "You cancelled in your wallet." : `Could not connect: ${e.message.split("\n")[0]}`) },
                   );
                 }}
@@ -91,17 +91,17 @@ export function WalletButton() {
     );
   }
 
-  if (chainId !== hederaTestnet.id) {
+  if (chainId !== appChain.id) {
     return (
       <Button
         variant="outline"
         size="sm"
         className="h-9 border-status-late text-status-late"
         disabled={switching}
-        onClick={() => switchChain({ chainId: hederaTestnet.id }, { onError: (e) => toast("error", `Could not switch network: ${e.message.split("\n")[0]}`) })}
+        onClick={() => switchChain({ chainId: appChain.id }, { onError: (e) => toast("error", `Could not switch network: ${e.message.split("\n")[0]}`) })}
       >
         <TriangleAlert aria-hidden="true" />
-        {switching ? "Switching…" : "Switch to Hedera testnet"}
+        {switching ? "Switching…" : `Switch to ${appChain.name}`}
       </Button>
     );
   }
@@ -116,16 +116,16 @@ export function WalletButton() {
       {open && (
         <Floating anchor={menu} panel={panel}>
           <div className="px-3 py-2">
-            <div className="text-xs text-ink-muted">Connected on Hedera testnet</div>
+            <div className="text-xs text-ink-muted">Connected on {appChain.name}</div>
             <div className="mt-0.5 truncate font-mono text-sm">{address}</div>
-            {balance && <div className="mt-1 text-sm font-semibold">{Number(formatUnits(balance.value, balance.decimals)).toLocaleString("en-US", { maximumFractionDigits: 2 })} HBAR</div>}
+            {balance && <div className="mt-1 text-sm font-semibold">{Number(formatUnits(balance.value, balance.decimals)).toLocaleString("en-US", { maximumFractionDigits: 4 })} ETH</div>}
           </div>
           <div className="my-1 border-t border-subtle" />
           <button role="menuitem" type="button" onClick={() => { navigator.clipboard?.writeText(address); toast("success", "Address copied."); setOpen(false); }} className={item}>
             <Copy aria-hidden="true" className="size-4" /> Copy address
           </button>
-          <a role="menuitem" href={`${hederaTestnet.blockExplorers.default.url}/account/${address}`} target="_blank" rel="noreferrer" className={item}>
-            <ExternalLink aria-hidden="true" className="size-4" /> View on HashScan
+          <a role="menuitem" href={`${appChain.blockExplorers.default.url}/address/${address}`} target="_blank" rel="noreferrer" className={item}>
+            <ExternalLink aria-hidden="true" className="size-4" /> View on Basescan
           </a>
           <button role="menuitem" type="button" onClick={() => { disconnect(); setOpen(false); }} className={cn(item, "text-danger")}>
             <LogOut aria-hidden="true" className="size-4" /> Disconnect

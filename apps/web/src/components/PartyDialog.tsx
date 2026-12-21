@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { ArrowUpRight, BadgeCheck, Copy, X } from "lucide-react";
-import { hederaTestnet } from "@invoiceagent/shared";
+import { activeChain } from "@invoiceagent/shared";
 import type { GraphLink, GraphNode, Health } from "@/lib/graph";
 import { toast } from "@/components/ToastHost";
-import { formatHbar, shortHex } from "@/lib/format";
+import { formatUsdNumber, shortHex } from "@/lib/format";
 
 export const ROLE_LABEL = { buyer: "Buyer agent", supplier: "Supplier", investor: "Investor", sponsor: "Sponsor" } as const;
 // Same hues as the graph and the landing page.
@@ -14,10 +14,7 @@ export const ROLE_COLOR = { buyer: "#f26b3a", supplier: "#f9cba9", investor: "#9
 export const HEALTH_COLOR: Record<Health, string> = { good: "#7cc488", late: "#ecc94b", default: "#f0645a", open: "#8a867d" };
 const HEALTH_LABEL: Record<Health, string> = { good: "Paid on time", late: "Has late payments", default: "Has a default", open: "Not settled yet" };
 
-// Names live on ENSv2 on Sepolia; the ENS app shows owner, resolver, records and expiry for each one.
-const ensApp = (name: string) => "https://sepolia.app.ens.domains/" + encodeURIComponent(name);
-const etherscan = (addr: string) => "https://sepolia.etherscan.io/address/" + addr;
-const hashscan = (addr: string) => hederaTestnet.explorerUrl + "/address/" + addr;
+const explorer = (addr: string) => activeChain.explorerUrl + "/address/" + addr;
 
 function VerifyLink({ href, title, sub }: { href: string; title: string; sub: string }) {
   return (
@@ -31,7 +28,7 @@ function VerifyLink({ href, title, sub }: { href: string; title: string; sub: st
   );
 }
 
-/** A window for one party in the network: who they are, their connections, and links to verify it all on ENS and the explorers. */
+/** A window for one party in the network: who they are, their connections, and links to verify it all on Basescan. */
 export function PartyDialog({ node, links, nameOf, onClose }: { node: GraphNode; links: GraphLink[]; nameOf: (id: string) => string; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -41,7 +38,7 @@ export function PartyDialog({ node, links, nameOf, onClose }: { node: GraphNode;
     return () => document.removeEventListener("keydown", esc);
   }, [onClose]);
 
-  const hasEns = node.name.endsWith(".eth");
+  const hasHandle = !node.name.startsWith("0x") && !node.name.includes("…");
   const copy = (text: string, what: string) => {
     void navigator.clipboard?.writeText(text);
     toast("success", what + " copied.");
@@ -67,7 +64,7 @@ export function PartyDialog({ node, links, nameOf, onClose }: { node: GraphNode;
             </p>
             <h2 id="party-title" className="mt-1 flex items-center gap-1.5 truncate text-2xl font-semibold tracking-[-0.03em]">
               <span className="truncate">{node.name}</span>
-              {hasEns && <BadgeCheck aria-label="Has an ENS name" className="size-5 flex-none text-accent" />}
+              {hasHandle && <BadgeCheck aria-label="Has a registered handle" className="size-5 flex-none text-accent" />}
             </h2>
             <button type="button" onClick={() => copy(node.id, "Address")} className="mt-1 inline-flex items-center gap-1.5 font-mono text-xs text-ink-muted hover:text-ink">
               {shortHex(node.id)} <Copy aria-hidden="true" className="size-3" />
@@ -82,7 +79,7 @@ export function PartyDialog({ node, links, nameOf, onClose }: { node: GraphNode;
           <dl className="grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-[#f9cba9] p-3 text-[#161513]">
               <dt className="text-[11px] font-semibold tracking-[0.04em] uppercase opacity-65">Volume</dt>
-              <dd className="mt-0.5 text-xl font-semibold">{formatHbar(node.volume)}</dd>
+              <dd className="mt-0.5 text-xl font-semibold">{formatUsdNumber(node.volume)}</dd>
             </div>
             <div className="rounded-xl bg-[#dfe9d4] p-3 text-[#161513]">
               <dt className="text-[11px] font-semibold tracking-[0.04em] uppercase opacity-65">Invoices</dt>
@@ -94,23 +91,19 @@ export function PartyDialog({ node, links, nameOf, onClose }: { node: GraphNode;
             Verify it <span className="pl-serif text-accent">yourself</span>
           </h3>
           <p className="mt-1 text-[13px] text-ink-muted">
-            {hasEns
-              ? "This name is an ENSv2 name on Sepolia. Its owner, expiry and records are public; nothing here needs our server."
-              : "This party has no ENS name, so it shows as an address. You can still check it on the explorers."}
+            {hasHandle
+              ? "This handle is registered in AgentRegistry on Base. Its vault, sponsor and expiry are public; nothing here needs our server."
+              : "This party has no registered handle, so it shows as an address. You can still check it on Basescan."}
           </p>
           <div className="mt-3 flex flex-col gap-2">
-            {hasEns && (
-              <>
-                <VerifyLink href={ensApp(node.name)} title="Open in the ENS app" sub={"sepolia.app.ens.domains/" + node.name} />
-                <button type="button" onClick={() => copy(node.name, "Name")} className="flex items-center justify-between rounded-xl border border-dashed border-line px-4 py-2.5 text-left text-[13px] text-ink-muted hover:text-ink">
-                  Copy the name to look it up anywhere
-                  <Copy aria-hidden="true" className="size-3.5" />
-                </button>
-              </>
+            {hasHandle && (
+              <button type="button" onClick={() => copy(node.name, "Handle")} className="flex items-center justify-between rounded-xl border border-dashed border-line px-4 py-2.5 text-left text-[13px] text-ink-muted hover:text-ink">
+                Copy the handle to look it up anywhere
+                <Copy aria-hidden="true" className="size-3.5" />
+              </button>
             )}
-            <VerifyLink href={etherscan(node.id)} title="Address on Sepolia Etherscan" sub={node.id} />
-            {node.role === "buyer" && <VerifyLink href={hashscan(node.id)} title="Buyer vault on Hedera (HashScan)" sub={node.id} />}
-          </div>
+            <VerifyLink href={explorer(node.id)} title={`Address on Basescan`} sub={node.id} />
+                      </div>
 
           <h3 className="mt-6 text-sm font-semibold">Connections ({links.length})</h3>
           <ul className="mt-2 divide-y divide-line text-[13px]">
@@ -125,7 +118,7 @@ export function PartyDialog({ node, links, nameOf, onClose }: { node: GraphNode;
                     <span className="text-ink-muted">{verb} </span>
                     <span className="font-medium">{nameOf(other)}</span>
                     <span className="block text-xs text-ink-muted">
-                      {l.count} invoice{l.count === 1 ? "" : "s"} · {formatHbar(l.hbar)} · {HEALTH_LABEL[l.health]}
+                      {l.count} invoice{l.count === 1 ? "" : "s"} · {formatUsdNumber(l.usd)} · {HEALTH_LABEL[l.health]}
                     </span>
                   </span>
                 </li>

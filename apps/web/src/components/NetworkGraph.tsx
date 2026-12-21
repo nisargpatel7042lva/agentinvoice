@@ -6,7 +6,7 @@ import { HEALTH_COLOR, PartyDialog, ROLE_COLOR, ROLE_LABEL } from "./PartyDialog
 import type { FGLink, FGNode, FGRef } from "./ForceGraphClient";
 import type { GraphLink, GraphNode, LinkKind } from "@/lib/graph";
 import { cn } from "@/lib/cn";
-import { formatHbar } from "@/lib/format";
+import { formatUsdNumber } from "@/lib/format";
 
 // Canvas + physics only exist in the browser.
 const ForceGraph2D = dynamic(() => import("./ForceGraphClient"), { ssr: false });
@@ -74,9 +74,9 @@ export function NetworkGraph({ nodes, links, height = 560, compact = false, focu
   }, [nodes, links, kinds]);
 
   const maxVol = useMemo(() => Math.max(1, ...nodes.map((n) => n.volume)), [nodes]);
-  const maxHbar = useMemo(() => Math.max(1, ...links.map((l) => l.hbar)), [links]);
+  const maxUsd = useMemo(() => Math.max(1, ...links.map((l) => l.usd)), [links]);
   const radius = (n: GraphNode) => 4 + 12 * Math.sqrt(n.volume / maxVol);
-  const width_ = (l: GraphLink) => 0.8 + 5 * Math.sqrt(l.hbar / maxHbar);
+  const width_ = (l: GraphLink) => 0.8 + 5 * Math.sqrt(l.usd / maxUsd);
 
   const focus = hover ?? selected;
   const neighbours = useMemo(() => {
@@ -91,7 +91,7 @@ export function NetworkGraph({ nodes, links, height = 560, compact = false, focu
   }, [focus, data.links]);
 
   const sel = selected ? nodes.find((n) => n.id === selected) : undefined;
-  const selLinks = sel ? links.filter((l) => l.source === sel.id || l.target === sel.id).sort((a, b) => b.hbar - a.hbar) : [];
+  const selLinks = sel ? links.filter((l) => l.source === sel.id || l.target === sel.id).sort((a, b) => b.usd - a.usd) : [];
   const nameOf = (id: string) => nodes.find((n) => n.id === id)?.name ?? id;
 
   const summary = `${nodes.length} parties and ${links.length} connections. ${links.filter((l) => l.health === "default").length} with a default, ${links.filter((l) => l.health === "late").length} with late payments.`;
@@ -129,7 +129,7 @@ export function NetworkGraph({ nodes, links, height = 560, compact = false, focu
               cooldownTicks={120}
               nodeId="id"
               nodeVal={(n) => radius(n)}
-              nodeLabel={(n) => `${n.name} · ${ROLE_LABEL[n.role]} · ${formatHbar(n.volume)}`}
+              nodeLabel={(n) => `${n.name} · ${ROLE_LABEL[n.role]} · ${formatUsdNumber(n.volume)}`}
               onNodeHover={(n) => setHover(n ? String(n.id) : null)}
               onNodeClick={(n) => setSelected(String(n.id))}
               onBackgroundClick={() => setSelected(null)}
@@ -194,7 +194,7 @@ export function NetworkGraph({ nodes, links, height = 560, compact = false, focu
 
         {sel && <PartyDialog node={sel} links={selLinks} nameOf={nameOf} onClose={() => setSelected(null)} />}
       </div>
-      {!compact && <p className="text-xs text-ink-muted">Drag to move, scroll to zoom, hover to highlight, click a party to verify it on ENS.</p>}
+      {!compact && <p className="text-xs text-ink-muted">Drag to move, scroll to zoom, hover to highlight, click a party to verify it on Basescan.</p>}
     </div>
   );
 }

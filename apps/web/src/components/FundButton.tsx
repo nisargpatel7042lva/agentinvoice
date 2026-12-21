@@ -1,14 +1,14 @@
 "use client";
 
 import { useAccount, useConnect, useSwitchChain } from "wagmi";
-import { contracts, invoiceMarketAbi, isDeployed, tinybarToWeibar } from "@invoiceagent/shared";
+import { USDC, contracts, erc20Abi, invoiceMarketAbi, isDeployed } from "@invoiceagent/shared";
 import { toast } from "@/components/ToastHost";
 import { Button } from "@/components/ui";
 import { copy } from "@/lib/copy";
 import { useChainTx } from "@/lib/useChainTx";
-import { hederaTestnet } from "@/lib/wagmi";
+import { appChain } from "@/lib/wagmi";
 
-/** The investor's main button: sends InvoiceMarket.fund(id) from the connected wallet with msg.value = price and waits for the receipt. */
+/** The investor's main button: approves the price in USDC, then sends InvoiceMarket.fund(id) from the connected wallet and waits for the receipts. */
 export function FundButton({ id, price, priceLabel }: { id: string; price: string; priceLabel: string }) {
   const { address, chainId, isConnected } = useAccount();
   const { connectors, connect, isPending: connecting } = useConnect();
@@ -19,15 +19,15 @@ export function FundButton({ id, price, priceLabel }: { id: string; price: strin
   if (!isConnected || !address) {
     const target = connectors.find((c) => c.id !== "injected") ?? connectors[0];
     return (
-      <Button size="lg" className={cls} disabled={connecting} onClick={() => target && connect({ connector: target, chainId: hederaTestnet.id })}>
+      <Button size="lg" className={cls} disabled={connecting} onClick={() => target && connect({ connector: target, chainId: appChain.id })}>
         {connecting ? "Check your wallet…" : copy.wallet.connectToFund}
       </Button>
     );
   }
-  if (chainId !== hederaTestnet.id) {
+  if (chainId !== appChain.id) {
     return (
-      <Button size="lg" variant="outline" className={cls} disabled={switching} onClick={() => switchChain({ chainId: hederaTestnet.id })}>
-        {switching ? "Switching…" : "Switch to Hedera testnet to fund"}
+      <Button size="lg" variant="outline" className={cls} disabled={switching} onClick={() => switchChain({ chainId: appChain.id })}>
+        {switching ? "Switching…" : `Switch to ${appChain.name} to fund`}
       </Button>
     );
   }
@@ -40,8 +40,9 @@ export function FundButton({ id, price, priceLabel }: { id: string; price: strin
       abi: invoiceMarketAbi,
       functionName: "fund",
       args: [BigInt(id)],
-      value: tinybarToWeibar(price), // the contract stores tinybar; the Hedera relay takes weibar
-      success: `Invoice #${id} funded. You are the holder.`,
+      // The market pulls the price in USDC straight to the seller, so it needs an allowance first.
+      before: [{ address: USDC.address, abi: erc20Abi as never, functionName: "approve", args: [contracts.invoiceMarket, BigInt(price)] }],
+      success: `Invoice #${id} funded. You hold the receivable NFT.`,
     });
   }
 

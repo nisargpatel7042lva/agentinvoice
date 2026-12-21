@@ -29,8 +29,8 @@ interface IBuyerEscrow {
     );
     event StakeRefunded(address indexed buyerVault, address indexed sponsor, uint256 amount);
 
-    function depositCollateral(address buyerVault, uint256 requiredSettlements) external payable;
-    function topUpCollateral(address buyerVault) external payable;
+    function depositCollateral(address buyerVault, uint256 requiredSettlements, uint256 amount) external;
+    function topUpCollateral(address buyerVault, uint256 amount) external;
     function recordSettlement(address buyerVault, uint256 invoiceId) external;
     function slashOnDefault(address buyerVault, uint256 invoiceId) external;
     function withdrawStake(address buyerVault) external;

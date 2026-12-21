@@ -36,7 +36,7 @@ export function computeScore(invoices: ScoreInvoice[]): ScoreStats {
   let defaulted = 0;
   let exposure = 0n;
   for (const i of invoices) {
-    if (i.status === "Paid") paid++;
+    if (i.status === "Paid" || i.status === "Claimed") paid++;
     else if (i.status === "Late") late++;
     else if (i.status === "Defaulted") defaulted++;
     if (i.status === "Funded" || i.status === "Late") exposure += BigInt(i.faceAmount);

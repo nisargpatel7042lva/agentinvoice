@@ -4,9 +4,9 @@ import { BrandMark } from "@/components/BrandMark";
 import { NavLinks } from "@/components/NavLinks";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { WalletButton } from "@/components/WalletButton";
-import { NameOnboarding } from "@/components/NameOnboarding";
 import { copy } from "@/lib/copy";
 import { ArrowRight } from "lucide-react";
+import { activeChain } from "@invoiceagent/shared";
 import { api } from "@/lib/api";
 import { formatAmount } from "@/lib/format";
 import { marketStats } from "@/lib/stats";
@@ -63,7 +63,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         <div className={(s ? "mt-4" : "mt-auto") + " flex items-center justify-between gap-2 px-2"}>
           <span className="flex items-center gap-2 rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] text-ink-soft">
             <span aria-hidden="true" className="size-1.5 rounded-full bg-good" />
-            Hedera testnet
+            {activeChain.name}
           </span>
         </div>
         <p className="mt-2.5 px-2 text-[11px] leading-relaxed text-ink-faint">{copy.banner.testnet}</p>
@@ -85,7 +85,6 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           </nav>
         </header>
         <main className="mx-auto max-w-[1160px] px-4 pt-8 pb-20 md:px-8">{children}</main>
-        <NameOnboarding />
       </div>
     </div>
   );

@@ -5,9 +5,9 @@ const MAIN = ["Pending", "Open", "Funded", "Paid"] as const;
 
 /** Invoice progress. Late and Defaulted replace the last step, coloured as a warning. */
 export function Stepper({ status, notes }: { status: Status; notes?: Partial<Record<string, string>> }) {
-  const last = status === "Late" || status === "Defaulted" ? status : "Paid";
+  const last = status === "Late" || status === "Defaulted" || status === "Claimed" ? status : "Paid";
   const steps = [...MAIN.slice(0, 3), last];
-  const reached = status === "Late" || status === "Defaulted" ? 4 : MAIN.indexOf(status as (typeof MAIN)[number]) + 1;
+  const reached = status === "Late" || status === "Defaulted" || status === "Claimed" ? 4 : MAIN.indexOf(status as (typeof MAIN)[number]) + 1;
   return (
     <ol aria-label="Invoice progress" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {steps.map((label, i) => {

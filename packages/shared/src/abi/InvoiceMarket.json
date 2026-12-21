@@ -6,6 +6,11 @@
         "name": "_gracePeriod",
         "type": "uint64",
         "internalType": "uint64"
+      },
+      {
+        "name": "_token",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "nonpayable"
@@ -25,69 +30,12 @@
   },
   {
     "type": "function",
-    "name": "bondIssuer",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "buy",
-    "inputs": [
-      {
-        "name": "id",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "payable"
-  },
-  {
-    "type": "function",
     "name": "claim",
-    "inputs": [],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "claimable",
-    "inputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "confirmIssued",
     "inputs": [
       {
         "name": "id",
         "type": "uint256",
         "internalType": "uint256"
-      },
-      {
-        "name": "bondAddress",
-        "type": "address",
-        "internalType": "address"
       }
     ],
     "outputs": [],
@@ -143,7 +91,7 @@
       }
     ],
     "outputs": [],
-    "stateMutability": "payable"
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -157,7 +105,7 @@
     ],
     "outputs": [
       {
-        "name": "",
+        "name": "inv",
         "type": "tuple",
         "internalType": "struct Invoice",
         "components": [
@@ -195,11 +143,6 @@
             "name": "status",
             "type": "uint8",
             "internalType": "enum Status"
-          },
-          {
-            "name": "bond",
-            "type": "address",
-            "internalType": "address"
           },
           {
             "name": "holder",
@@ -257,19 +200,6 @@
   },
   {
     "type": "function",
-    "name": "markPaid",
-    "inputs": [
-      {
-        "name": "id",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "payable"
-  },
-  {
-    "type": "function",
     "name": "nextInvoiceId",
     "inputs": [],
     "outputs": [
@@ -277,19 +207,6 @@
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "owner",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "address"
       }
     ],
     "stateMutability": "view"
@@ -305,64 +222,33 @@
       }
     ],
     "outputs": [],
-    "stateMutability": "payable"
-  },
-  {
-    "type": "function",
-    "name": "setBondIssuer",
-    "inputs": [
-      {
-        "name": "_bondIssuer",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
     "stateMutability": "nonpayable"
   },
   {
-    "type": "event",
-    "name": "BondIssued",
-    "inputs": [
+    "type": "function",
+    "name": "receivable",
+    "inputs": [],
+    "outputs": [
       {
-        "name": "id",
-        "type": "uint256",
-        "indexed": true,
-        "internalType": "uint256"
-      },
-      {
-        "name": "bond",
+        "name": "",
         "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "holder",
-        "type": "address",
-        "indexed": true,
         "internalType": "address"
       }
     ],
-    "anonymous": false
+    "stateMutability": "view"
   },
   {
-    "type": "event",
-    "name": "Claimed",
-    "inputs": [
+    "type": "function",
+    "name": "token",
+    "inputs": [],
+    "outputs": [
       {
-        "name": "account",
+        "name": "",
         "type": "address",
-        "indexed": true,
         "internalType": "address"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
       }
     ],
-    "anonymous": false
+    "stateMutability": "view"
   },
   {
     "type": "event",
@@ -379,6 +265,31 @@
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "InvoiceClaimed",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -530,11 +441,6 @@
   },
   {
     "type": "error",
-    "name": "InvalidPaymentAmount",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "InvalidPrice",
     "inputs": []
   },
@@ -555,6 +461,11 @@
   },
   {
     "type": "error",
+    "name": "InvoiceNotPaid",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "InvoiceNotPayable",
     "inputs": []
   },
@@ -565,7 +476,7 @@
   },
   {
     "type": "error",
-    "name": "NothingToClaim",
+    "name": "NotHolder",
     "inputs": []
   },
   {
@@ -575,18 +486,19 @@
   },
   {
     "type": "error",
-    "name": "OnlyOwnerOrIssuer",
-    "inputs": []
-  },
-  {
-    "type": "error",
     "name": "ReentrancyGuardReentrantCall",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "TransferFailed",
-    "inputs": []
+    "name": "SafeERC20FailedOperation",
+    "inputs": [
+      {
+        "name": "token",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",

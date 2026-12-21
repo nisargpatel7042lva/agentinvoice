@@ -1,21 +1,30 @@
-import { EnsReadError, readAgentFromEns, scoreFromInvoices, type Address, type EnsAgent, type BuyerScore } from "@invoiceagent/shared";
+import { EnsReadError, readAgentFromRegistry, scoreFromInvoices, type Address, type EnsAgent, type BuyerScore } from "@invoiceagent/shared";
 import type { EnsState } from "@/components/EnsPanel";
 import { loadAllInvoices, loadEverLateIds, readDailyLimit } from "./credit";
 
-/** Live ENS read on Sepolia (Sidd's ENSv2 records); any failure is "unreachable", never a guess. */
+/** Paid, late and defaulted counts for a vault, from the indexed InvoiceMarket events. A failed read counts as no history. */
+async function historyFor(vault: string) {
+  const all = (await loadAllInvoices().catch(() => null)) ?? [];
+  const mine = all.filter((i) => i.buyerVault.toLowerCase() === vault.toLowerCase());
+  const count = (...s: string[]) => mine.filter((i) => s.includes(i.status)).length;
+  return { paid: count("Paid", "Claimed"), late: count("Late"), defaulted: count("Defaulted") };
+}
+
+/** Live AgentRegistry read on Base; any failure is "unreachable", never a guess. */
 export async function loadEnsByName(name: string): Promise<EnsState> {
   try {
-    return toState(await readAgentFromEns(name));
-  } catch {
-    return { kind: "unreachable" };
+    const first = await readAgentFromRegistry(name);
+    return toState(await readAgentFromRegistry(name, await historyFor(first.vault)));
+  } catch (e) {
+    return e instanceof EnsReadError ? { kind: "missing" } : { kind: "unreachable" };
   }
 }
 
-// vault -> registered ENS name, from the backend (buyers register their own vault on the profile page). Short cache: the list is tiny and read on every page.
+// vault -> registered handle, from the backend's mirror of AgentRegistry. Short cache: the list is tiny and read on every page.
 const NAMES_TTL_MS = 30_000;
 let namesCache: { at: number; byVault: Map<string, string> } | null = null;
 
-/** Names buyers registered for their vaults. A failed read is an empty list, never a guess. */
+/** Handles registered for vaults. A failed read is an empty list, never a guess. */
 export async function registeredNames(): Promise<Map<string, string>> {
   if (namesCache && Date.now() - namesCache.at < NAMES_TTL_MS) return namesCache.byVault;
   const base = (process.env.NEXT_PUBLIC_BACKEND_URL ?? "").replace(/\/$/, "");
@@ -34,14 +43,14 @@ export async function registeredNames(): Promise<Map<string, string>> {
 }
 
 export async function loadEnsByVault(vault: string): Promise<EnsState> {
-  // Candidates: the name registered for this vault, then the configured demo name. A name is accepted only if its ENS record points at this vault.
+  // Candidates: the handle the backend mirrored for this vault, then the configured demo handle. A handle is accepted only if the registry points it at this vault.
   const registered = (await registeredNames()).get(vault.toLowerCase());
-  const candidates = [...new Set([registered, process.env.NEXT_PUBLIC_BUYER_ENS_NAME].filter((n): n is string => Boolean(n)))];
+  const candidates = [...new Set([registered, process.env.NEXT_PUBLIC_DEMO_AGENT_HANDLE].filter((n): n is string => Boolean(n)))];
   if (candidates.length === 0) return { kind: "unreachable" };
   let sawUnreachable = false;
   for (const name of candidates) {
     try {
-      const agent = await readAgentFromEns(name);
+      const agent = await readAgentFromRegistry(name, await historyFor(vault));
       if (agent.vault.toLowerCase() === vault.toLowerCase()) return toState(agent);
     } catch (e) {
       if (!(e instanceof EnsReadError)) sawUnreachable = true;

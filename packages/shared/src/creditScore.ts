@@ -1,4 +1,4 @@
-import type { Address, CreditFactor, CreditReport, Invoice, ScoreBand } from "./types";
+import { isRepaid, type Address, type CreditFactor, type CreditReport, type Invoice, type ScoreBand } from "./types";
 
 export const CREDIT_MODEL_VERSION = "invoiceagent-credit-v1";
 
@@ -6,7 +6,7 @@ export interface ComputeCreditReportParams {
   vault: Address;
   invoices: Invoice[]; // all invoices; filter to this vault (case-insensitive)
   everLateIds?: Set<string>; // invoice ids that ever had an "invoice.late" audit event (optional)
-  dailyLimit?: bigint; // vault daily limit in tinybar, if known
+  dailyLimit?: bigint; // vault daily limit in USDC base units, if known
   now?: number; // unix seconds, default Date.now()/1000
 }
 
@@ -21,8 +21,8 @@ export function computeCreditReport({
 }: ComputeCreditReportParams): CreditReport {
   const mine = invoices.filter((i) => i.buyerVault.toLowerCase() === vault.toLowerCase());
 
-  const onTimeInvoices = mine.filter((i) => i.status === "Paid" && (!everLateIds || !everLateIds.has(i.id)));
-  const paidLateInvoices = mine.filter((i) => i.status === "Paid" && everLateIds?.has(i.id));
+  const onTimeInvoices = mine.filter((i) => isRepaid(i.status) && (!everLateIds || !everLateIds.has(i.id)));
+  const paidLateInvoices = mine.filter((i) => isRepaid(i.status) && everLateIds?.has(i.id));
   const lateInvoices = mine.filter((i) => i.status === "Late");
   const defaultedInvoices = mine.filter((i) => i.status === "Defaulted");
 
@@ -77,13 +77,13 @@ export function computeCreditReport({
       rawU = (1 - u) / 0.7; // linear 1 -> 0 between 0.3 and 1
     }
     const pct = Math.round(u * 100);
-    detailU = `${openExposure.toString()} tinybar open exposure vs ${dailyLimit.toString()} daily limit (${pct}% utilization)`;
+    detailU = `${openExposure.toString()} USDC base units open exposure vs ${dailyLimit.toString()} daily limit (${pct}% utilization)`;
   } else {
     rawU = openExposure === 0n ? 1 : 0.5;
     detailU =
       openExposure === 0n
         ? "No open exposure (daily limit unknown)"
-        : `${openExposure.toString()} tinybar open exposure (daily limit unknown)`;
+        : `${openExposure.toString()} USDC base units open exposure (daily limit unknown)`;
   }
   const U = round4(Math.max(0, Math.min(1, rawU)));
 

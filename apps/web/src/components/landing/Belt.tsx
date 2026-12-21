@@ -4,15 +4,15 @@ import { useEffect, useRef } from "react";
 
 // Sample invoices for the illustration only (fictional businesses). Real ones live on /market.
 const ITEMS = [
-  { id: "0413", from: "Harbor Logistics", to: "buyer-agent.eth", face: 10, price: 9.5, due: "9 Nov", seq: 1182, tx: "0.0.5005@1793952000.118" },
-  { id: "0414", from: "Atlas Print Co.", to: "ops-agent.eth", face: 24, price: 22.6, due: "12 Nov", seq: 1187, tx: "0.0.5005@1794211200.402" },
-  { id: "0415", from: "Kiln & Co. Ceramics", to: "buyer-agent.eth", face: 6.5, price: 6.2, due: "14 Nov", seq: 1191, tx: "0.0.5005@1794384000.077" },
-  { id: "0416", from: "Lumen Data Labs", to: "globex-agent.eth", face: 40, price: 37.4, due: "18 Nov", seq: 1203, tx: "0.0.5005@1794729600.913" },
-  { id: "0417", from: "Fieldstone Farms", to: "ops-agent.eth", face: 15, price: 14.1, due: "21 Nov", seq: 1209, tx: "0.0.5005@1794988800.260" },
-  { id: "0418", from: "Copperline Studio", to: "buyer-agent.eth", face: 8, price: 7.6, due: "25 Nov", seq: 1214, tx: "0.0.5005@1795334400.531" },
+  { id: "0413", from: "Harbor Logistics", to: "buyer-agent", face: 10, price: 9.5, due: "9 Nov", seq: 1182, tx: "0x7d61d9d9…" },
+  { id: "0414", from: "Atlas Print Co.", to: "ops-agent", face: 24, price: 22.6, due: "12 Nov", seq: 1187, tx: "0xd3b2c255…" },
+  { id: "0415", from: "Kiln & Co. Ceramics", to: "buyer-agent", face: 6.5, price: 6.2, due: "14 Nov", seq: 1191, tx: "0xf33b664b…" },
+  { id: "0416", from: "Lumen Data Labs", to: "globex-agent", face: 40, price: 37.4, due: "18 Nov", seq: 1203, tx: "0x7f731bd1…" },
+  { id: "0417", from: "Fieldstone Farms", to: "ops-agent", face: 15, price: 14.1, due: "21 Nov", seq: 1209, tx: "0x84de233d…" },
+  { id: "0418", from: "Copperline Studio", to: "buyer-agent", face: 8, price: 7.6, due: "25 Nov", seq: 1214, tx: "0x3269e69e…" },
 ];
 const PALETTE = ["#e8521e", "#f26b3a", "#f47d45", "#f79a5e", "#fab585", "#fcd6b8", "#fff1e4"];
-const hbar = (n: number) => n.toFixed(2);
+const usd = (n: number) => n.toFixed(2);
 
 function hash(a: number, b: number, c: number) {
   let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
@@ -171,7 +171,7 @@ export function Belt() {
       }
       ctx.globalAlpha = 1;
 
-      // Counter: HBAR repaid by the invoice crossing the line right now.
+      // Counter: USDC repaid by the invoice crossing the line right now.
       if (now_crossing !== -1) {
         const it = ITEMS[now_crossing];
         if (now_crossing !== crossing) {
@@ -180,7 +180,7 @@ export function Belt() {
           label.current!.textContent = `#${it.id} on time`;
         }
         shown += (it.face * progress - shown) * Math.min(1, dt * 14);
-        amount.current!.textContent = `+${hbar(shown)} HBAR`;
+        amount.current!.textContent = `+${usd(shown)} USDC`;
       }
       raf = requestAnimationFrame(frame);
     };
@@ -198,21 +198,21 @@ export function Belt() {
   }, []);
 
   return (
-    <div ref={root} className="lp-belt" role="img" aria-label="Animation: invoices move across a line and turn into paid receipts on Hedera.">
+    <div ref={root} className="lp-belt" role="img" aria-label="Animation: invoices move across a line and turn into paid receipts on Base.">
       <div className="lp-receipts" aria-hidden="true">
         {ITEMS.map((it, i) => (
           <div key={it.id} ref={(n) => { receipts.current[i] = n; }} className="lp-receipt">
-            <pre>{`<receipt network="hedera-testnet">
+            <pre>{`<receipt network="base-sepolia">
   invoice    #${it.id}
-  repaid     ${hbar(it.face)} HBAR
+  repaid     ${usd(it.face)} USDC
   by         ${it.to}
-  investor   paid ${hbar(it.price)} on day 0
-  return     +${hbar(it.face - it.price)} HBAR
+  investor   paid ${usd(it.price)} on day 0
+  return     +${usd(it.face - it.price)} USDC
   status     Paid · on time
 </receipt>`}</pre>
             <pre className="lp-receipt-meta">{`<!-- hcs seq #${it.seq} -->
 <!-- tx ${it.tx} -->
-<!-- hashscan.io/testnet -->`}</pre>
+<!-- sepolia.basescan.org -->`}</pre>
           </div>
         ))}
       </div>
@@ -223,7 +223,7 @@ export function Belt() {
               <span>INVOICE #{it.id}</span>
               <span className="lp-inv-status">Funded</span>
             </div>
-            <div className="lp-inv-amt">{hbar(it.face)} <small>HBAR</small></div>
+            <div className="lp-inv-amt">{usd(it.face)} <small>USDC</small></div>
             <dl className="lp-inv-meta">
               <div><dt>From</dt><dd>{it.from}</dd></div>
               <div><dt>Bill to</dt><dd>{it.to}</dd></div>
@@ -238,9 +238,9 @@ export function Belt() {
         <b />
       </div>
       <div className="lp-badge" aria-hidden="true">
-        <span className="lp-badge-label">Settled on Hedera</span>
+        <span className="lp-badge-label">Settled on Base</span>
         <span className="lp-badge-pill">
-          <span ref={amount}>+0.00 HBAR</span>
+          <span ref={amount}>+0.00 USDC</span>
           <span ref={label}>on time</span>
         </span>
       </div>

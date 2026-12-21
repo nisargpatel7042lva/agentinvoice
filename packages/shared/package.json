@@ -5,14 +5,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./payAndGet": "./src/payAndGet.ts",
-    "./saucerswap": "./src/saucerswap/index.ts"
+    "./payAndGet": "./src/payAndGet.ts"
   },
   "dependencies": {
-    "zod": "^4.6.7",
-    "@x402/core": "^2.30.0",
-    "@x402/hedera": "^2.30.0",
-    "@hashgraph/sdk": "^2.81.0",
-    "viem": "^2.57.16"
+    "@x402/core": "2.34.0",
+    "@x402/evm": "2.34.0",
+    "ox": "0.14.59",
+    "viem": "^2.57.16",
+    "zod": "^4.6.7"
   }
 }

@@ -7,16 +7,16 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 const C = { accent: "var(--color-accent)", warn: "var(--color-warn)", danger: "var(--color-danger)", grid: "var(--color-subtle)", axis: "var(--color-ink-muted)" };
 const tooltipStyle = { borderRadius: 8, border: "1px solid var(--color-line)", background: "var(--color-surface)", color: "var(--color-ink)", fontSize: 12, boxShadow: "var(--shadow-raised)" };
 
-export function FaceByStatusChart({ data }: { data: { status: string; hbar: number }[] }) {
+export function FaceByStatusChart({ data }: { data: { status: string; usd: number }[] }) {
   return (
-    <div role="img" aria-label={`Face value by status: ${data.map((d) => `${d.status} ${d.hbar} HBAR`).join(", ")}`} className="h-[180px] w-full">
+    <div role="img" aria-label={`Face value by status: ${data.map((d) => `${d.status} ${d.usd} USDC`).join(", ")}`} className="h-[180px] w-full">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke={C.grid} />
           <XAxis dataKey="status" tickLine={false} axisLine={false} fontSize={12} stroke={C.axis} />
           <YAxis tickLine={false} axisLine={false} fontSize={12} stroke={C.axis} width={48} />
-          <Tooltip cursor={{ fill: C.grid }} contentStyle={tooltipStyle} formatter={(v) => [`${v} HBAR`, "Face value"]} />
-          <Bar isAnimationActive={false} dataKey="hbar" fill={C.accent} radius={[4, 4, 0, 0]} maxBarSize={44} />
+          <Tooltip cursor={{ fill: C.grid }} contentStyle={tooltipStyle} formatter={(v) => [`${v} USDC`, "Face value"]} />
+          <Bar isAnimationActive={false} dataKey="usd" fill={C.accent} radius={[4, 4, 0, 0]} maxBarSize={44} />
         </BarChart>
       </ResponsiveContainer>
     </div>

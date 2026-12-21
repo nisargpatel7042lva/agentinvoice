@@ -13,7 +13,6 @@ export class EnvError extends Error {
 
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/, "must be a 0x address (40 hex characters)");
 const privateKey = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "must be a 0x private key (64 hex characters)");
-const hederaId = z.string().regex(/^\d+\.\d+\.\d+$/, "must look like 0.0.12345");
 const url = z.url("must be a URL");
 const int = z.string().regex(/^\d+$/, "must be a non-negative integer");
 
@@ -23,10 +22,10 @@ export interface Config {
   appUrl: string;
   approvalTtlSeconds?: number;
   world?: { clientId: string; clientSecret: string; redirectUri: string };
-  ens?: { publisherKey: `0x${string}`; resolver: `0x${string}`; agentName: string; vault: `0x${string}`; sepoliaRpcUrl?: string };
   indexer?: { market: `0x${string}`; startBlock?: bigint; rpcUrl?: string };
+  registry?: { address: `0x${string}`; startBlock?: bigint }; // AgentRegistry mirror for GET /api/agents (needs the indexer's RPC)
+  builderCode?: string; // Base Builder Code (ERC-8021), appended to every transaction the backend sends
   issuer?: { privateKey: `0x${string}` }; // wallet that creates invoices for POST /api/invoices (needs the market address)
-  hcs?: { topicId: string; submit?: { accountId: string; privateKey: string } };
   disabled: string[]; // human-readable names of the features that are off
 }
 
@@ -67,22 +66,11 @@ export function loadEnv(raw: Env = process.env): Config {
     if (redirectUri) world = { clientId: env.WORLD_CLIENT_ID as string, clientSecret: env.WORLD_CLIENT_SECRET as string, redirectUri };
   } else disabled.push("World approvals");
 
-  let ens: Config["ens"];
-  if (group("ENS publisher", ["ENS_PUBLISHER_KEY", "ENS_RESOLVER_ADDRESS", "ENS_AGENT_NAME", "DEMO_VAULT_ADDRESS"])) {
-    const publisherKey = get("ENS_PUBLISHER_KEY", privateKey);
-    const resolver = get("ENS_RESOLVER_ADDRESS", address);
-    const vault = get("DEMO_VAULT_ADDRESS", address);
-    const sepoliaRpcUrl = get("SEPOLIA_RPC_URL", url);
-    if (publisherKey && resolver && vault) {
-      ens = { publisherKey: publisherKey as `0x${string}`, resolver: resolver as `0x${string}`, agentName: env.ENS_AGENT_NAME as string, vault: vault as `0x${string}`, sepoliaRpcUrl };
-    }
-  } else disabled.push("ENS publisher");
-
   let indexer: Config["indexer"];
   const market = get("INVOICE_MARKET_ADDRESS", address);
   if (market) {
     const startBlock = get("INDEXER_START_BLOCK", int.transform(BigInt));
-    indexer = { market: market as `0x${string}`, startBlock, rpcUrl: get("HEDERA_RPC_URL", url) };
+    indexer = { market: market as `0x${string}`, startBlock, rpcUrl: get("RPC_URL", url) };
   } else if (env.INVOICE_MARKET_ADDRESS === undefined) disabled.push("Chain indexer");
 
   // POST /api/invoices creates invoices from this wallet, which then is their supplier. It needs the market to call.
@@ -94,16 +82,17 @@ export function loadEnv(raw: Env = process.env): Config {
   if (supplierKey && indexer) issuer = { privateKey: supplierKey as `0x${string}` };
   else if (env.SUPPLIER_PRIVATE_KEY === undefined) disabled.push("Invoice issuer (POST /api/invoices)");
 
-  // HCS: a topic alone lets the API read the audit log; an account and key as well let it publish.
-  let hcs: Config["hcs"];
-  const topicId = get("HCS_TOPIC_ID", hederaId);
-  const wantsSubmit = group("HCS audit publishing", ["HEDERA_ACCOUNT_ID", "HEDERA_PRIVATE_KEY"]);
-  const accountId = get("HEDERA_ACCOUNT_ID", hederaId);
-  if (wantsSubmit && env.HCS_TOPIC_ID === undefined) problems.push("HCS audit publishing: set HCS_TOPIC_ID (create one with scripts/hcs-create-topic.ts)");
-  if (topicId) hcs = { topicId, submit: wantsSubmit && accountId ? { accountId, privateKey: env.HEDERA_PRIVATE_KEY as string } : undefined };
-  if (!wantsSubmit) disabled.push("HCS audit publishing");
-  if (!topicId && env.HCS_TOPIC_ID === undefined) disabled.push("HCS audit reading");
+  // AgentRegistry mirror: names buyers' vaults for GET /api/agents. Reads through the indexer's RPC.
+  let registry: Config["registry"];
+  const registryAddress = get("AGENT_REGISTRY_ADDRESS", address);
+  if (registryAddress) {
+    if (!indexer) problems.push("Agent registry: set INVOICE_MARKET_ADDRESS too (the registry mirror shares the indexer's RPC)");
+    else registry = { address: registryAddress as `0x${string}`, startBlock: get("REGISTRY_START_BLOCK", int.transform(BigInt)) };
+  } else if (env.AGENT_REGISTRY_ADDRESS === undefined) disabled.push("Agent registry mirror");
+
+  const builderCode = env.BUILDER_CODE?.trim() || undefined;
+  if (!builderCode) disabled.push("Base Builder Code attribution");
 
   if (problems.length > 0) throw new EnvError(problems);
-  return { port, dbPath, appUrl, approvalTtlSeconds, world, ens, indexer, issuer, hcs, disabled };
+  return { port, dbPath, appUrl, approvalTtlSeconds, world, indexer, registry, builderCode, issuer, disabled };
 }

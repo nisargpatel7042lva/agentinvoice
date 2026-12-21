@@ -1,9 +1,28 @@
 {
-  "chainId": 296,
-  "network": "hedera:testnet",
-  "invoiceMarket": "0xb41048c7369d33d4e396ccb2e95e974b95a06d8b",
-  "buyerVault": "0xbc792de2be972434a996f222da426b590e858056",
-  "deployer": "0xd2B87eFbfd542eA386cBD1724A2E8DAEb31E0fA3",
-  "verifier": "0x27a3c43158AC762F57B3aBe459a98e67659738EE",
-  "lastUpdated": "2026-11-06T03:07:20.072Z"
+  "84532": {
+    "network": "base-sepolia",
+    "invoiceMarket": "0x5c69894d30E2dcB9A222ecf51f215485B56B126d",
+    "invoiceReceivable": "0x58f5d5611E09C2b656162d6a80254161393BEFa0",
+    "agentRegistry": "0x17E03d7008661d0CC88ffdCB74ED98Fdb4aC6957",
+    "buyerEscrow": "0x0d3ECe26108fBf1dC58ef7AcDf64d2eCef1669F4",
+    "buyerVault": "0xD01A56Ad0e6626D48D199f093AC11623f9989722",
+    "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    "startBlock": 71953894,
+    "deployer": "0x1Aac7b0F986682f000F93346C189c40109377EA7",
+    "verifier": "0xF23E862AF58FCFf0bDB00dc8d7EbDF8B45Df0FBB",
+    "lastUpdated": "2026-12-15"
+  },
+  "8453": {
+    "network": "base",
+    "invoiceMarket": "0x0000000000000000000000000000000000000000",
+    "invoiceReceivable": "0x0000000000000000000000000000000000000000",
+    "agentRegistry": "0x0000000000000000000000000000000000000000",
+    "buyerEscrow": "0x0000000000000000000000000000000000000000",
+    "buyerVault": "0x0000000000000000000000000000000000000000",
+    "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "startBlock": 0,
+    "deployer": "0x0000000000000000000000000000000000000000",
+    "verifier": "0x0000000000000000000000000000000000000000",
+    "lastUpdated": ""
+  }
 }

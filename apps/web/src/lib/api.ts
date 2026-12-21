@@ -1,7 +1,7 @@
 import "server-only";
 import { createApiClient } from "@invoiceagent/shared";
 
-// Server-side reads from Sidd's backend (NEXT_PUBLIC_BACKEND_URL), which indexes the Hedera contracts.
+// Server-side reads from the backend (NEXT_PUBLIC_BACKEND_URL), which indexes the Base contracts.
 const real = createApiClient({ baseUrl: process.env.NEXT_PUBLIC_BACKEND_URL });
 
 export const api = {
@@ -11,6 +11,4 @@ export const api = {
   getApproval: real.getApproval,
   getInvoiceApproval: real.getInvoiceApproval,
   getScoreMock: real.getScoreMock,
-  getSaucerSwapStatus: real.getSaucerSwapStatus,
-  getSaucerSwapQuote: real.getSaucerSwapQuote,
 };
