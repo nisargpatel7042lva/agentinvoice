@@ -11,7 +11,6 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
     price: "90",
     dueDate: 2_000,
     status: "Pending",
-    bond: null,
     holder: null,
     evidenceHash: `0x${"ab".repeat(32)}`,
     description: "test",

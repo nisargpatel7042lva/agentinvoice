@@ -75,8 +75,8 @@ describe("paid-api GET /score (real x402)", () => {
     const payment = await paymentFor(app, `/score?vault=${VAULT}`);
     const res = await get(app, `/score?vault=${VAULT}`, { "payment-signature": payment });
     expect(res.statusCode).toBe(200);
-    // Fixtures: one invoice per status for this vault → 1 paid, 1 late, 1 defaulted = 33% on time → band C.
-    expect(res.body).toMatchObject({ vault: VAULT, paid: 1, late: 1, defaulted: 1, band: "C", onTimeRate: 33, openExposure: "2000000000" });
+    // Fixtures: one invoice per status for this vault → Paid and Claimed count as repaid (2), plus 1 late and 1 defaulted = 50% on time → band C.
+    expect(res.body).toMatchObject({ vault: VAULT, paid: 2, late: 1, defaulted: 1, band: "C", onTimeRate: 50, openExposure: "2000000000" });
     const body = res.body as BuyerScore;
     expect(typeof body.creditScore).toBe("number");
     expect(body.credit).toBeDefined();

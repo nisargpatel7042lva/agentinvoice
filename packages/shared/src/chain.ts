@@ -46,10 +46,4 @@ function envChainId(): string | undefined {
 /** The chain this process is configured for. */
 export const activeChain: AppChain = chainFor(envChainId());
 
-/**
- * @deprecated Hedera is gone; this is the active Base chain under its old name so existing imports keep working
- * until P3 renames them. Use `activeChain`.
- */
-export const hederaTestnet = activeChain;
-
 export type Chain = AppChain;

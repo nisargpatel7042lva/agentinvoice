@@ -12,10 +12,10 @@ describe("migrate", () => {
     const db = new Database(":memory:");
     migrate(db);
 
-    expect(tables(db)).toEqual(["approvals", "bond_issuances", "buyer_names", "events", "invoices", "meta", "seller_names", "user_roles"]);
+    expect(tables(db)).toEqual(["agents", "approvals", "audit_events", "events", "invoices", "meta", "user_roles"]);
     const v = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string };
     expect(Number(v.value)).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(5);
+    expect(SCHEMA_VERSION).toBe(6);
   });
 
   it("is idempotent and keeps existing rows", () => {

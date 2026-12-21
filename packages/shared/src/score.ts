@@ -1,7 +1,7 @@
 // Credit score from invoice history. Used by the website (free, public data) and the paid x402 score API,
 // so both always agree. Bands are computed from the deterministic credit score model (computeCreditReport).
 import { computeCreditReport } from "./creditScore";
-import type { Address, BuyerScore, Invoice, ScoreBand } from "./types";
+import { isRepaid, type Address, type BuyerScore, type Invoice, type ScoreBand } from "./types";
 
 /**
  * Legacy band computation based solely on raw on-time rate.
@@ -25,7 +25,7 @@ export function scoreFromInvoices(
   options?: { everLateIds?: Set<string>; dailyLimit?: bigint }
 ): BuyerScore {
   const mine = invoices.filter((i) => i.buyerVault.toLowerCase() === vault.toLowerCase());
-  const paid = mine.filter((i) => i.status === "Paid").length;
+  const paid = mine.filter((i) => isRepaid(i.status)).length;
   const late = mine.filter((i) => i.status === "Late").length;
   const defaulted = mine.filter((i) => i.status === "Defaulted").length;
   const openExposure = mine

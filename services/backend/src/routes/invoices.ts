@@ -13,7 +13,6 @@ interface InvoiceRow {
   price: string;
   due_date: number;
   status: string;
-  bond: string | null;
   holder: string | null;
   evidence_hash: string;
   description: string;
@@ -28,7 +27,6 @@ const toInvoice = (r: InvoiceRow): Invoice =>
     price: r.price,
     dueDate: r.due_date,
     status: r.status,
-    bond: r.bond,
     holder: r.holder,
     evidenceHash: r.evidence_hash,
     description: r.description,

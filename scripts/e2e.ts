@@ -1,12 +1,12 @@
 // End-to-end checks. Usage: tsx scripts/e2e.ts --local | --testnet
 //
-// --testnet: real checks against Hedera testnet and the running services. Every line is a live call, nothing is
+// --testnet: real checks against Base and the running services. Every line is a live call, nothing is
 //            assumed: contracts answer, the backend and indexer are up, the paid API demands a real x402 payment.
 // --local:   the unit and contract suites (bun run verify:fast) are the local check, so this only says so.
 //
 // The earlier version printed a hard-coded table of PASS results without running anything. It is gone.
 import { createPublicClient, http } from "viem";
-import { buyerVaultAbi, contracts, createApiClient, hederaTestnet, invoiceMarketAbi } from "@invoiceagent/shared";
+import { buyerVaultAbi, contracts, createApiClient, activeChain, invoiceMarketAbi, erc20Abi, formatUsdc, USDC } from "@invoiceagent/shared";
 
 const testnet = process.argv.includes("--testnet");
 
@@ -25,11 +25,11 @@ async function main() {
     }
   };
 
-  const rpc = process.env.HEDERA_RPC_URL || process.env.HEDERA_TESTNET_RPC_URL || hederaTestnet.rpcUrl;
-  const chain = { id: hederaTestnet.id, name: hederaTestnet.name, nativeCurrency: hederaTestnet.nativeCurrency, rpcUrls: { default: { http: [rpc] } } } as const;
+  const rpc = process.env.BASE_RPC_URL || activeChain.rpcUrl;
+  const chain = { id: activeChain.id, name: activeChain.name, nativeCurrency: activeChain.nativeCurrency, rpcUrls: { default: { http: [rpc] } } } as const;
   const client = createPublicClient({ chain, transport: http(rpc) });
 
-  await check("InvoiceMarket answers on testnet", async () => {
+  await check("InvoiceMarket answers on Base", async () => {
     const next = (await client.readContract({ address: contracts.invoiceMarket, abi: invoiceMarketAbi, functionName: "nextInvoiceId" })) as bigint;
     return `${contracts.invoiceMarket} · nextInvoiceId=${next}`;
   });
@@ -37,13 +37,12 @@ async function main() {
     const [agent, daily, threshold] = await Promise.all(
       (["agent", "dailyLimit", "approvalThreshold"] as const).map((fn) => client.readContract({ address: contracts.buyerVault, abi: buyerVaultAbi, functionName: fn })),
     );
-    return `agent=${agent} · dailyLimit=${daily} · approvalThreshold=${threshold} (tinybar)`;
+    return `agent=${agent} · dailyLimit=${daily} · approvalThreshold=${threshold} (USDC base units)`;
   });
-  await check("BuyerVault holds HBAR to pay invoices", async () => {
-    const bal = await client.getBalance({ address: contracts.buyerVault }); // weibar over JSON-RPC
-    const hbar = Number(bal) / 1e18;
-    if (hbar < 1) throw new Error(`vault holds only ${hbar} HBAR: the owner must call deposit() before it can pay invoices`);
-    return `${hbar} HBAR`;
+  await check("BuyerVault holds USDC to pay invoices", async () => {
+    const bal = (await client.readContract({ address: USDC.address, abi: erc20Abi, functionName: "balanceOf", args: [contracts.buyerVault] })) as bigint;
+    if (bal < 1_000_000n) throw new Error(`vault holds only ${formatUsdc(bal)} USDC: the owner must transfer USDC to it before it can pay invoices`);
+    return `${formatUsdc(bal)} USDC`;
   });
 
   const backendUrl = process.env.BACKEND_URL || process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:3001";

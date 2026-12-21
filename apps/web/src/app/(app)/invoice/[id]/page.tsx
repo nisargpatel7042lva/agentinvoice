@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { formatUnits } from "@invoiceagent/shared";
+import { contracts, formatUnits } from "@invoiceagent/shared";
 import { Card } from "@/components/ui";
 import { Legend } from "@/components/charts";
 import { EmptyState } from "@/components/EmptyState";
@@ -23,7 +23,7 @@ import { discountPct, formatAmount, formatDate, shortHex } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-const STEP_EVENT: Record<string, string> = { "invoice.created": "Pending", "invoice.accepted": "Open", "invoice.funded": "Funded", "invoice.paid": "Paid" };
+const STEP_EVENT: Record<string, string> = { "invoice.created": "Pending", "invoice.accepted": "Open", "invoice.funded": "Funded", "invoice.paid": "Paid", "invoice.claimed": "Claimed" };
 
 function Row({ label, children, last }: { label: React.ReactNode; children: React.ReactNode; last?: boolean }) {
   return (
@@ -42,13 +42,13 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const agent = "agent" in ens ? ens.agent : undefined;
   const buyer = agent?.name ?? shortHex(inv.buyerVault);
   // Above the vault threshold a human must approve before the vault pays.
-  // The threshold comes from the ENS record when there is one, else straight from the vault, so a buyer without a record still gets the panel.
+  // The threshold comes from the vault when there is one, else straight from the vault, so a buyer without a record still gets the panel.
   const threshold = inv.status === "Funded" ? (agent?.threshold ?? (await readApprovalThreshold(inv.buyerVault))) : null;
   const needsApproval = threshold !== null && BigInt(inv.faceAmount) > BigInt(threshold);
   const approved = needsApproval ? (await api.getInvoiceApproval(inv.id).catch(() => null)) !== null : false;
   const history = audit.filter((e) => e.invoiceId === inv.id);
   const notes = Object.fromEntries(
-    history.flatMap((e) => (STEP_EVENT[e.type] ? [[STEP_EVENT[e.type], formatDate(Number(e.consensusTimestamp.split(".")[0]))]] : [])),
+    history.flatMap((e) => (STEP_EVENT[e.type] ? [[STEP_EVENT[e.type], formatDate(e.ts)]] : [])),
   );
   const ret = BigInt(inv.faceAmount) - BigInt(inv.price);
   const retPct = ((Number(ret) / Number(inv.price)) * 100).toFixed(1);
@@ -86,7 +86,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               </div>
               <div className="flex items-baseline justify-between gap-4 border-t border-line pt-3">
                 <dt className="text-sm text-ink-muted">{copy.deal.return}</dt>
-                <dd className="font-semibold text-status-paid">+{formatUnits(ret)} HBAR · {retPct}%</dd>
+                <dd className="font-semibold text-status-paid">+{formatUnits(ret)} USDC · {retPct}%</dd>
               </div>
             </dl>
             {inv.status === "Open" && <FundButton id={inv.id} price={inv.price} priceLabel={formatAmount(inv.price)} />}
@@ -98,7 +98,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               {creditReport && <ScoreBadge band={creditReport.band} score={creditReport.score} />}
             </Link>
           </Card>
-          {<ChainActions id={inv.id} status={inv.status} dueDate={inv.dueDate} buyerVault={inv.buyerVault} />}
+          {<ChainActions id={inv.id} status={inv.status} dueDate={inv.dueDate} buyerVault={inv.buyerVault} holder={inv.holder} />}
         </aside>
 
         <div className="flex min-w-0 flex-col gap-5 lg:col-start-1 lg:row-start-1">
@@ -112,7 +112,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         <dl className="m-0">
           <Row label={copy.invoice.supplier}><TxLink address={inv.supplier} /></Row>
           <Row label={<Term explain="agent">Buyer agent</Term>}><Link href={`/agent/${inv.buyerVault}`} className="font-medium text-accent">{buyer}</Link></Row>
-          <Row label={<Term explain="sponsor">Sponsor</Term>}>{agent ? "Listed on the buyer's ENS name" : <span className="text-ink-muted">Unknown</span>}</Row>
+          <Row label={<Term explain="sponsor">Sponsor</Term>}>{agent ? "Registered in AgentRegistry" : <span className="text-ink-muted">Unknown</span>}</Row>
           <Row label={copy.invoice.holder} last>{inv.holder ? <TxLink address={inv.holder} /> : <span className="text-ink-muted">{copy.invoice.holderNone}</span>}</Row>
         </dl>
       </Section>
@@ -156,7 +156,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <Row label={copy.invoice.face}>{formatAmount(inv.faceAmount)}</Row>
           <Row label={copy.invoice.discount}>{discountPct(inv)}</Row>
           <Row label="Buyer vault"><TxLink address={inv.buyerVault} /></Row>
-          {inv.bond && <Row label={copy.invoice.bond}><TxLink address={inv.bond} /></Row>}
+          {inv.holder && <Row label={copy.invoice.bond}><TxLink address={contracts.invoiceReceivable} label={`#${inv.id} held by ${shortHex(inv.holder)}`} /></Row>}
           <Row label={copy.invoice.evidence} last><span title={copy.invoice.evidenceHelp} className="font-mono text-xs text-ink-soft">{shortHex(inv.evidenceHash)}</span></Row>
         </dl>
       </Section>
@@ -167,11 +167,11 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         ) : (
           <ol className="flex flex-col gap-4">
             {history.map((e) => (
-              <li key={e.sequenceNumber} className="flex gap-3">
+              <li key={e.seq} className="flex gap-3">
                 <span aria-hidden="true" className="mt-1.5 size-2 flex-none rounded-full bg-accent" />
                 <div>
                   <div className="text-sm font-medium">{e.type}</div>
-                  <div className="text-xs text-ink-muted">HCS {e.topicId} · seq #{e.sequenceNumber}</div>
+                  <div className="text-xs text-ink-muted">{formatDate(e.ts)} · log #{e.seq} · {e.payloadHash.slice(0, 10)}…</div>
                 </div>
               </li>
             ))}

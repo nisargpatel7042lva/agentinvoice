@@ -1,7 +1,8 @@
 import { AuditListSchema } from "@invoiceagent/shared";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../app.js";
-import { auditEventForStatus, buildMessage, hashPayload, publishAudit, readAuditEvents } from "./audit.js";
+import { openDb } from "../db.js";
+import { auditEventForStatus, buildMessage, hashPayload, readAuditEvents, recordAudit } from "./audit.js";
 
 const NOW = 1_800_000_000;
 
@@ -35,110 +36,59 @@ describe("auditEventForStatus", () => {
     ["Paid", "invoice.paid"],
     ["Late", "invoice.late"],
     ["Defaulted", "invoice.defaulted"],
+    ["Claimed", "invoice.claimed"],
   ] as const)("%s -> %s", (status, type) => {
     expect(auditEventForStatus(status)).toBe(type);
   });
 });
 
-describe("publishAudit", () => {
-  const sleep = async () => {};
+describe("recordAudit / readAuditEvents", () => {
+  it("stores events, returns them newest first, and they validate against the shared schema", () => {
+    const db = openDb(":memory:");
+    expect(recordAudit(db, { type: "invoice.paid", invoiceId: "7", data: { n: 1 } }, NOW)).toBe(1);
+    expect(recordAudit(db, { type: "x402.payment", invoiceId: null, data: {} }, NOW + 1)).toBe(2);
 
-  it("submits the JSON message once on success", async () => {
-    const sent: string[] = [];
-    await publishAudit({ type: "invoice.paid", invoiceId: "7", data: {} }, { submit: async (m) => void sent.push(m), sleep, now: () => NOW });
-
-    expect(sent).toHaveLength(1);
-    expect(JSON.parse(sent[0] as string)).toMatchObject({ type: "invoice.paid", invoiceId: "7", ts: NOW });
-  });
-
-  it("retries a failing submit up to 3 times, then gives up without throwing", async () => {
-    let calls = 0;
-    const errors: string[] = [];
-    const ok = await publishAudit(
-      { type: "invoice.paid", invoiceId: "7", data: {} },
-      {
-        submit: async () => {
-          calls++;
-          throw new Error("hcs down");
-        },
-        sleep,
-        onError: (e) => errors.push((e as Error).message),
-      },
-    );
-
-    expect(ok).toBe(false);
-    expect(calls).toBe(3);
-    expect(errors).toEqual(["hcs down", "hcs down", "hcs down"]);
-  });
-
-  it("succeeds when a retry works", async () => {
-    let calls = 0;
-    const ok = await publishAudit(
-      { type: "invoice.paid", invoiceId: "7", data: {} },
-      {
-        submit: async () => {
-          if (++calls < 3) throw new Error("x");
-        },
-        sleep,
-      },
-    );
-    expect(ok).toBe(true);
-    expect(calls).toBe(3);
-  });
-
-  it("does not throw even for a forbidden payload: it reports false", async () => {
-    const ok = await publishAudit({ type: "approval.started", invoiceId: "1", data: { subject: "x" } }, { submit: async () => {}, sleep });
-    expect(ok).toBe(false);
-  });
-});
-
-describe("readAuditEvents", () => {
-  const msg = (type: string, invoiceId: string | null) => Buffer.from(JSON.stringify({ type, invoiceId, data: { n: 1 }, ts: NOW, payloadHash: "ab".repeat(32) })).toString("base64");
-
-  it("maps mirror node messages to schema-valid AuditEvents, newest first, and skips foreign messages", async () => {
-    const fetchImpl = (async (url: string) => {
-      expect(String(url)).toContain("/api/v1/topics/0.0.5555/messages?order=desc&limit=50");
-      return new Response(
-        JSON.stringify({
-          messages: [
-            { consensus_timestamp: "1800000002.000000001", sequence_number: 3, message: msg("invoice.paid", "7"), topic_id: "0.0.5555" },
-            { consensus_timestamp: "1800000001.000000001", sequence_number: 2, message: Buffer.from("not json").toString("base64"), topic_id: "0.0.5555" },
-            { consensus_timestamp: "1800000000.000000001", sequence_number: 1, message: msg("x402.payment", null), topic_id: "0.0.5555" },
-          ],
-        }),
-        { status: 200 },
-      );
-    }) as typeof fetch;
-
-    const events = await readAuditEvents("0.0.5555", { fetchImpl });
+    const events = readAuditEvents(db);
     expect(AuditListSchema.safeParse(events).success).toBe(true);
-    expect(events.map((e) => [e.sequenceNumber, e.type, e.invoiceId])).toEqual([
-      [3, "invoice.paid", "7"],
-      [1, "x402.payment", null],
+    expect(events.map((e) => [e.seq, e.type, e.invoiceId, e.ts])).toEqual([
+      [2, "x402.payment", null, NOW + 1],
+      [1, "invoice.paid", "7", NOW],
     ]);
+    expect(events[1]?.payloadHash).toBe(hashPayload({ type: "invoice.paid", invoiceId: "7", data: { n: 1 }, ts: NOW }));
   });
 
-  it("throws when the mirror node errors", async () => {
-    const fetchImpl = (async () => new Response("{}", { status: 500 })) as typeof fetch;
-    await expect(readAuditEvents("0.0.5555", { fetchImpl })).rejects.toThrow(/mirror node/);
+  it("never throws: a forbidden payload is refused and nothing is stored", () => {
+    const db = openDb(":memory:");
+    expect(recordAudit(db, { type: "approval.started", invoiceId: "1", data: { subject: "x" } }, NOW)).toBeNull();
+    expect(readAuditEvents(db)).toEqual([]);
   });
 });
 
 describe("GET /api/audit", () => {
-  it("answers 503 when no topic is configured", async () => {
-    const app = buildApp({ dbPath: ":memory:", world: null, audit: { topicId: undefined } });
-    expect((await app.inject({ method: "GET", url: "/api/audit" })).statusCode).toBe(503);
+  it("returns an empty list on a fresh database", async () => {
+    const app = buildApp({ dbPath: ":memory:", world: null });
+    const res = await app.inject({ method: "GET", url: "/api/audit" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual([]);
     await app.close();
   });
 
-  it("returns the topic's events from the mirror node", async () => {
-    const m = Buffer.from(JSON.stringify({ type: "invoice.paid", invoiceId: "7", data: {}, ts: NOW, payloadHash: "ab".repeat(32) })).toString("base64");
-    const fetchImpl = (async () => new Response(JSON.stringify({ messages: [{ consensus_timestamp: "1800000000.000000001", sequence_number: 9, message: m, topic_id: "0.0.1234" }] }), { status: 200 })) as typeof fetch;
-    const app = buildApp({ dbPath: ":memory:", world: null, audit: { topicId: "0.0.1234", fetchImpl } });
+  it("returns what app.audit recorded", async () => {
+    const app = buildApp({ dbPath: ":memory:", world: null });
+    app.audit({ type: "invoice.paid", invoiceId: "7", data: {} });
     const res = await app.inject({ method: "GET", url: "/api/audit" });
 
     expect(res.statusCode).toBe(200);
-    expect(AuditListSchema.parse(res.json())[0]).toMatchObject({ topicId: "0.0.1234", sequenceNumber: 9, type: "invoice.paid", invoiceId: "7" });
+    expect(AuditListSchema.parse(res.json())[0]).toMatchObject({ seq: 1, type: "invoice.paid", invoiceId: "7" });
+    await app.close();
+  });
+
+  it("calls the optional observer after recording, and survives it throwing", async () => {
+    const seen: string[] = [];
+    const app = buildApp({ dbPath: ":memory:", world: null, onAudit: (e) => { seen.push(e.type); throw new Error("observer"); } });
+    app.audit({ type: "invoice.paid", invoiceId: "1", data: {} });
+    expect(seen).toEqual(["invoice.paid"]);
+    expect(readAuditEvents(app.db)).toHaveLength(1);
     await app.close();
   });
 });

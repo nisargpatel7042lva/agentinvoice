@@ -6,8 +6,6 @@ import invoiceMarketAbiJson from "./abi/InvoiceMarket.json";
 import buyerEscrowAbiJson from "./abi/BuyerEscrow.json";
 import agentRegistryAbiJson from "./abi/AgentRegistry.json";
 import invoiceReceivableAbiJson from "./abi/InvoiceReceivable.json";
-import atsFactoryAbiJson from "./abi/AtsFactory.json";
-import atsBondAbiJson from "./abi/AtsBond.json";
 export { buyerVaultBytecode } from "./abi/buyerVaultBytecode";
 
 export interface Deployment {
@@ -49,10 +47,6 @@ export const buyerVaultAbi = buyerVaultAbiJson as Abi;
 export const buyerEscrowAbi = buyerEscrowAbiJson as Abi;
 export const agentRegistryAbi = agentRegistryAbiJson as Abi;
 export const invoiceReceivableAbi = invoiceReceivableAbiJson as Abi;
-/** @deprecated Hedera Asset Tokenization Studio, replaced by InvoiceReceivable. Removed with services/backend/src/bond in P3. */
-export const atsFactoryAbi = atsFactoryAbiJson as Abi;
-/** @deprecated See atsFactoryAbi. */
-export const atsBondAbi = atsBondAbiJson as Abi;
 
 const ZERO = /^0x0{40}$/i;
 /** False until the deploy script has written real addresses. */

@@ -1,13 +1,7 @@
-import { formatUnits, SAUCERSWAP_TESTNET_USDC, type Amount, type Invoice } from "@invoiceagent/shared";
+import { formatUnits, USDC_DECIMALS, type Amount, type Invoice } from "@invoiceagent/shared";
 
-export function formatAmount(amount: Amount, decimals = 8): string {
-  const [whole, frac] = formatUnits(amount, decimals).split(".");
-  const grouped = Number(whole).toLocaleString("en-US");
-  return `${grouped}${frac ? `.${frac.slice(0, 2)}` : ""} HBAR`;
-}
-
-/** Format SaucerSwap testnet USDC base units (6 decimals). Label makes the token identity explicit. */
-export function formatUsdc(amount: Amount | bigint | string, decimals = SAUCERSWAP_TESTNET_USDC.decimals): string {
+/** USDC base units (6 decimals) as "1,234.5 USDC". */
+export function formatAmount(amount: Amount, decimals = USDC_DECIMALS): string {
   const [whole, frac] = formatUnits(amount, decimals).split(".");
   const grouped = Number(whole).toLocaleString("en-US");
   return `${grouped}${frac ? `.${frac.slice(0, 2)}` : ""} USDC`;
@@ -28,7 +22,7 @@ export function formatDate(unixSeconds: number): string {
   return new Date(unixSeconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** A plain HBAR number (already in whole HBAR) as "1,234.5 HBAR". */
-export function formatHbar(n: number): string {
-  return `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} HBAR`;
+/** A plain USDC number (already in whole USDC) as "1,234.5 USDC". */
+export function formatUsdNumber(n: number): string {
+  return `${n.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC`;
 }

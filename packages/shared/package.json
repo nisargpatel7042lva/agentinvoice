@@ -5,11 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./payAndGet": "./src/payAndGet.ts",
-    "./saucerswap": "./src/saucerswap/index.ts"
+    "./payAndGet": "./src/payAndGet.ts"
   },
   "dependencies": {
-    "@hashgraph/sdk": "^2.81.0",
     "@x402/core": "2.34.0",
     "@x402/evm": "2.34.0",
     "ox": "0.14.59",

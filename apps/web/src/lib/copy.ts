@@ -24,7 +24,7 @@ export const copy = {
   glossary: {
     score: "How reliably this buyer has paid before. A is best, New means no history yet.",
     sponsor: "The real person, verified with World ID, who is responsible for this buyer agent.",
-    ens: "A public name like buyer.eth. It shows who the agent is and its limits, and anyone can check it.",
+    ens: "A public handle like acme-buyer in AgentRegistry. It shows who the agent is and its limits, and anyone can check it.",
     agent: "Software that buys and pays invoices on someone's behalf, within limits set by its sponsor.",
   },
   sections: {
@@ -35,7 +35,7 @@ export const copy = {
     permissions: "Who can change these values",
     details: "Show details",
   },
-  nav: { brand: "Invoice Agent", market: "Marketplace", supplier: "Create invoice", treasury: "USDC treasury", backMarket: "Back to marketplace" },
+  nav: { brand: "Invoice Agent", market: "Marketplace", supplier: "Create invoice", backMarket: "Back to marketplace" },
   wallet: { connect: "Connect wallet", connectToFund: "Connect a wallet to fund this invoice" },
   money: { where: "Where the money is" },
   sponsor: { accountable: "Sponsor (accountable for this buyer)" },
@@ -71,15 +71,16 @@ export const copy = {
     fund: (price: string) => `Fund invoice for ${price}`,
     history: "History",
     market: "InvoiceMarket",
-    bond: "Bond",
+    bond: "Receivable NFT",
   },
   statusHelp: {
     Pending: "Waiting for the buyer to accept this invoice. It cannot be funded yet.",
     Open: "The buyer has accepted this invoice. Anyone can fund it at the listed price.",
     Funded: "An investor has paid the supplier. The buyer repays the investor on the due date.",
-    Paid: "The buyer has repaid the full amount to the investor.",
+    Paid: "The buyer has repaid the full amount. The holder of the receivable can claim it.",
     Late: "The due date has passed and the buyer has not paid yet.",
     Defaulted: "The buyer did not pay. The sponsor's public record shows this.",
+    Claimed: "The holder has claimed the repayment and the receivable NFT is burned. Nothing more is owed.",
   } satisfies Record<Status, string>,
   scoreHelp: {
     A: "Strong record of paying on time.",
@@ -89,9 +90,9 @@ export const copy = {
   } satisfies Record<ScoreBand, string>,
   supplier: {
     title: "Create an invoice",
-    buyerLabel: "Buyer's ENS name",
-    buyerPlaceholder: "buyer-name.eth",
-    resolving: "Looking up this name…",
+    buyerLabel: "Buyer's handle or vault address",
+    buyerPlaceholder: "buyer-handle",
+    resolving: "Looking up this handle…",
     resolved: (vault: string) => `Pays from vault ${vault}`,
     faceLabel: "Face amount",
     priceLabel: "Price you will receive now",
@@ -112,17 +113,17 @@ export const copy = {
     hosts: "Allowed services",
   },
   ens: {
-    title: "Live from ENS",
+    title: "Live from AgentRegistry",
     addr: "Pays from",
     addrMatch: "Matches the vault on-chain",
     addrMismatch: "Does not match the vault on-chain. Do not fund until this is fixed.",
-    expires: "Name expires",
-    setBy: { sponsor: "Set by the sponsor", publisher: "Set by the publisher", registry: "From the ENS registry" },
+    expires: "Handle expires",
+    setBy: { sponsor: "Set by the sponsor", publisher: "Set by the publisher", registry: "From AgentRegistry" },
     labels: { vault: "addr", limit: "limit", threshold: "threshold", paid: "paid", late: "late", status: "status", expiresAt: "expires", name: "name" },
     permissionsTitle: "Who can change what",
-    unreachable: "We cannot reach ENS right now, so these values are hidden rather than guessed. Try again in a minute.",
-    missing: "This name has no Invoice Agent records yet.",
-    expired: "This ENS name has expired. Treat this agent as unverified.",
+    unreachable: "We cannot reach the agent registry right now, so these values are hidden rather than guessed. Try again in a minute.",
+    missing: "This handle is not registered yet.",
+    expired: "This handle has expired. Treat this agent as unverified.",
     revoked: "This agent's name was revoked by its sponsor. Do not fund new invoices for it.",
   },
   approval: {
@@ -163,7 +164,7 @@ export const copy = {
     howItWorks: {
       title: "How this score works",
       description:
-        "The credit score ranges from 300 to 900 and is computed deterministically from on-chain invoice history. It is tamper-proof: every input is verified from smart contract events on Hedera, with zero off-chain opinion.",
+        "The credit score ranges from 300 to 900 and is computed deterministically from on-chain invoice history. It is tamper-proof: every input is verified from smart contract events on Base, with zero off-chain opinion.",
       factorsIntro: "The score is calculated across 5 weighted factors:",
       factor1:
         "Payment history (35%): Rewards invoices paid on time, discounts late payments, and heavily penalizes missed payments.",
@@ -182,7 +183,7 @@ export const copy = {
   error: {
     generic: "Something went wrong. Nothing was charged. Please try again.",
     notFound: "We could not find this invoice.",
-    ensNotFound: "We could not find this ENS name. Check the spelling.",
+    ensNotFound: "We could not find this handle. Check the spelling.",
     backendDown: "Our server is not responding. Chain data is still live.",
   },
 } as const;

@@ -1,7 +1,7 @@
 // Pure figures derived from real invoice data. Never invent numbers: empty input gives null, and the UI shows "—".
 import { STATUSES, formatUnits, type Invoice, type Status } from "@invoiceagent/shared";
 
-const hbar = (amount: string | bigint) => Number(formatUnits(amount));
+const usd = (amount: string | bigint) => Number(formatUnits(amount));
 const sum = (xs: Invoice[], f: (i: Invoice) => string) => xs.reduce((a, i) => a + BigInt(f(i)), 0n);
 
 export function marketStats(invoices: Invoice[]) {
@@ -23,10 +23,10 @@ export function marketStats(invoices: Invoice[]) {
   };
 }
 
-export function faceByStatus(invoices: Invoice[]): { status: Status; hbar: number }[] {
+export function faceByStatus(invoices: Invoice[]): { status: Status; usd: number }[] {
   return STATUSES.map((status) => ({
     status,
-    hbar: hbar(sum(invoices.filter((i) => i.status === status), (i) => i.faceAmount)),
+    usd: usd(sum(invoices.filter((i) => i.status === status), (i) => i.faceAmount)),
   }));
 }
 

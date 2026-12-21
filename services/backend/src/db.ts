@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 
 // Tables mirror the frozen spec v2 types (packages/shared/src/types.ts). Amounts are decimal strings in base units.
-// Every row carries a source: "chain" for rows indexed from Hedera testnet, "seed" for clearly labelled DEMO rows.
+// Every row carries a source: "chain" for rows indexed from Base, "seed" for clearly labelled DEMO rows.
 // Migrations are append-only: add a new entry, never edit one that has shipped.
 const MIGRATIONS: string[] = [
   `
@@ -72,7 +72,7 @@ const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
-  // Bond units issued per funded invoice (Hedera Tokenize). state: issuing (tx in flight), issued, redeemed, frozen.
+  // Bond units issued per funded invoice (ATS, dropped in migration 6). state: issuing (tx in flight), issued, redeemed, frozen.
   `
   CREATE TABLE bond_issuances (
     invoice_id TEXT PRIMARY KEY,
@@ -98,6 +98,53 @@ const MIGRATIONS: string[] = [
     name       TEXT NOT NULL UNIQUE,
     tx_hash    TEXT NOT NULL,
     created_at INTEGER NOT NULL
+  );
+  `,
+  // Base port: invoices gain the Claimed status and lose the per-invoice bond (the receivable NFT replaces it); the audit log
+  // moves from a Hedera topic into this database (it is now written here, not to a topic); seller/buyer ENS names and bond issuances are gone; agents mirror AgentRegistry.
+  `
+  CREATE TABLE invoices_v2 (
+    id            TEXT PRIMARY KEY,
+    supplier      TEXT NOT NULL,
+    buyer_vault   TEXT NOT NULL,
+    face_amount   TEXT NOT NULL,
+    price         TEXT NOT NULL,
+    due_date      INTEGER NOT NULL,
+    status        TEXT NOT NULL CHECK (status IN ('Pending','Open','Funded','Paid','Late','Defaulted','Claimed')),
+    holder        TEXT,
+    evidence_hash TEXT NOT NULL,
+    description   TEXT NOT NULL DEFAULT '',
+    source        TEXT NOT NULL CHECK (source IN ('chain','seed')),
+    updated_at    INTEGER NOT NULL
+  );
+  INSERT INTO invoices_v2 (id, supplier, buyer_vault, face_amount, price, due_date, status, holder, evidence_hash, description, source, updated_at)
+    SELECT id, supplier, buyer_vault, face_amount, price, due_date, status, holder, evidence_hash, description, source, updated_at FROM invoices;
+  DROP TABLE invoices;
+  ALTER TABLE invoices_v2 RENAME TO invoices;
+  CREATE INDEX invoices_status ON invoices (status);
+  CREATE INDEX invoices_supplier ON invoices (supplier);
+  CREATE INDEX invoices_buyer_vault ON invoices (buyer_vault);
+
+  DROP TABLE IF EXISTS bond_issuances;
+  DROP TABLE IF EXISTS seller_names;
+  DROP TABLE IF EXISTS buyer_names;
+
+  CREATE TABLE audit_events (
+    seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts           INTEGER NOT NULL,
+    type         TEXT NOT NULL,
+    invoice_id   TEXT,
+    data         TEXT NOT NULL DEFAULT '{}',
+    payload_hash TEXT NOT NULL
+  );
+  CREATE INDEX audit_events_invoice ON audit_events (invoice_id);
+
+  CREATE TABLE agents (
+    handle     TEXT PRIMARY KEY,
+    vault      TEXT NOT NULL UNIQUE,
+    sponsor    TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
   );
   `,
 ];

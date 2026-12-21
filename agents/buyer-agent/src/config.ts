@@ -1,4 +1,4 @@
-import { contracts, hederaTestnet, parseAgentAccountProvider, type AgentAccountProvider } from "@invoiceagent/shared";
+import { activeChain, contracts } from "@invoiceagent/shared";
 import { flattenError, z } from "zod";
 
 const blank = (value: string | undefined) => {
@@ -22,9 +22,8 @@ export const agentEnvSchema = z
       .optional(),
     BUYER_VAULT_ADDRESS: z.string().regex(address, "BUYER_VAULT_ADDRESS must be a 0x address").default(contracts.buyerVault),
     MARKET_ADDRESS: z.string().regex(address, "MARKET_ADDRESS must be a 0x address").default(contracts.invoiceMarket),
-    HEDERA_TESTNET_RPC_URL: z.string().min(1, "HEDERA_TESTNET_RPC_URL is missing").default(hederaTestnet.rpcUrl),
+    BASE_RPC_URL: z.string().min(1, "BASE_RPC_URL is missing").default(activeChain.rpcUrl),
     DRY_RUN: z.string().optional(),
-    AGENT_ACCOUNT_PROVIDER: z.enum(["buyer-vault", "hedera-agent-account"], { message: "AGENT_ACCOUNT_PROVIDER must be buyer-vault or hedera-agent-account" }).default("buyer-vault"),
   })
   .superRefine((value, ctx) => {
     if (value.DRY_RUN !== "1" && !value.BUYER_AGENT_PRIVATE_KEY) {
@@ -44,7 +43,6 @@ export type AgentConfig = {
   marketAddress: `0x${string}`;
   rpcUrl: string;
   dryRun: boolean;
-  accountProvider: AgentAccountProvider;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
@@ -54,9 +52,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
     BUYER_AGENT_PRIVATE_KEY: blank(env.BUYER_AGENT_PRIVATE_KEY),
     BUYER_VAULT_ADDRESS: blank(env.BUYER_VAULT_ADDRESS),
     MARKET_ADDRESS: blank(env.MARKET_ADDRESS),
-    HEDERA_TESTNET_RPC_URL: blank(env.HEDERA_TESTNET_RPC_URL),
+    BASE_RPC_URL: blank(env.BASE_RPC_URL),
     DRY_RUN: blank(env.DRY_RUN),
-    AGENT_ACCOUNT_PROVIDER: blank(env.AGENT_ACCOUNT_PROVIDER),
   });
 
   if (!result.success) {
@@ -73,8 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
     privateKey: result.data.BUYER_AGENT_PRIVATE_KEY as `0x${string}` | undefined,
     buyerVaultAddress: result.data.BUYER_VAULT_ADDRESS as `0x${string}`,
     marketAddress: result.data.MARKET_ADDRESS as `0x${string}`,
-    rpcUrl: result.data.HEDERA_TESTNET_RPC_URL,
+    rpcUrl: result.data.BASE_RPC_URL,
     dryRun,
-    accountProvider: parseAgentAccountProvider(result.data.AGENT_ACCOUNT_PROVIDER),
   };
 }

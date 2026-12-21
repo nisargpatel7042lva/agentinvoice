@@ -3,35 +3,35 @@ import { cache } from "react";
 import {
   buyerVaultAbi,
   computeCreditReport,
-  hederaTestnet,
+  activeChain,
   type Address,
   type CreditReport,
 } from "@invoiceagent/shared";
 import { createPublicClient, http } from "viem";
 import { api } from "./api";
 
-function hederaClient() {
-  const rpc = process.env.HEDERA_RPC_URL || process.env.HEDERA_TESTNET_RPC_URL || hederaTestnet.rpcUrl;
-  const chain = { id: hederaTestnet.id, name: hederaTestnet.name, nativeCurrency: hederaTestnet.nativeCurrency, rpcUrls: { default: { http: [rpc] } } } as const;
+function baseClient() {
+  const rpc = process.env.BASE_RPC_URL || activeChain.rpcUrl;
+  const chain = { id: activeChain.id, name: activeChain.name, nativeCurrency: activeChain.nativeCurrency, rpcUrls: { default: { http: [rpc] } } } as const;
   return createPublicClient({ chain, transport: http(rpc) });
 }
 
-/** BuyerVault.spentToday() straight from Hedera (tinybar as a decimal string), or null when it can't be read. */
+/** BuyerVault.spentToday() straight from Base (USDC base units as a decimal string), or null when it can't be read. */
 export const readSpentToday = cache(async (vault: string): Promise<string | null> => {
   if (!/^0x[0-9a-fA-F]{40}$/.test(vault)) return null;
   try {
-    const spent = (await hederaClient().readContract({ address: vault as Address, abi: buyerVaultAbi, functionName: "spentToday" })) as bigint;
+    const spent = (await baseClient().readContract({ address: vault as Address, abi: buyerVaultAbi, functionName: "spentToday" })) as bigint;
     return spent.toString();
   } catch {
     return null;
   }
 });
 
-/** BuyerVault.approvalThreshold() straight from Hedera (tinybar string), or null when it can't be read. Payments above it need a human. */
+/** BuyerVault.approvalThreshold() straight from Base (USDC base units string), or null when it can't be read. Payments above it need a human. */
 export const readApprovalThreshold = cache(async (vault: string): Promise<string | null> => {
   if (!/^0x[0-9a-fA-F]{40}$/.test(vault)) return null;
   try {
-    const t = (await hederaClient().readContract({ address: vault as Address, abi: buyerVaultAbi, functionName: "approvalThreshold" })) as bigint;
+    const t = (await baseClient().readContract({ address: vault as Address, abi: buyerVaultAbi, functionName: "approvalThreshold" })) as bigint;
     return t.toString();
   } catch {
     return null;
@@ -62,7 +62,7 @@ export const loadEverLateIds = cache(async (): Promise<Set<string> | undefined> 
   }
 });
 
-// The Hedera RPC can take 10 s for one eth_call. The daily limit rarely changes, so keep the last value for a few minutes,
+// A public RPC can be slow for one eth_call. The daily limit rarely changes, so keep the last value for a few minutes,
 // answer from it instantly, and refresh in the background. A cold read waits at most READ_TIMEOUT_MS.
 const LIMIT_TTL_MS = 5 * 60_000;
 const READ_TIMEOUT_MS = 4_000;
@@ -73,11 +73,11 @@ function refreshDailyLimit(vault: Address): Promise<bigint | undefined> {
   const key = vault.toLowerCase();
   const running = limitInflight.get(key);
   if (running) return running;
-  const rpc = process.env.HEDERA_RPC_URL || process.env.HEDERA_TESTNET_RPC_URL || hederaTestnet.rpcUrl;
+  const rpc = process.env.BASE_RPC_URL || activeChain.rpcUrl;
   const chain = {
-    id: hederaTestnet.id,
-    name: hederaTestnet.name,
-    nativeCurrency: hederaTestnet.nativeCurrency,
+    id: activeChain.id,
+    name: activeChain.name,
+    nativeCurrency: activeChain.nativeCurrency,
     rpcUrls: { default: { http: [rpc] } },
   } as const;
   const client = createPublicClient({ chain, transport: http(rpc, { timeout: READ_TIMEOUT_MS, retryCount: 0 }) });

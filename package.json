@@ -26,7 +26,6 @@
   "devDependencies": {
     "@invoiceagent/shared": "workspace:*",
     "@eslint/js": "^10.0.1",
-    "@hashgraph/sdk": "^2.81.0",
     "@testing-library/dom": "^10.4.2",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",

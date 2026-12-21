@@ -3,10 +3,9 @@ export * from "./types";
 export * from "./units";
 export * from "./schemas";
 export * from "./fixtures";
-export * from "./ens";
+export * from "./agentRegistry";
 export * from "./api";
-// payAndGet is imported from "@invoiceagent/shared/payAndGet" (agents only; it pulls in the Hedera SDK).
-// saucerswap is imported from "@invoiceagent/shared/saucerswap" (agents/scripts/backend only; Hedera SDK on execute).
+// payAndGet is imported from "@invoiceagent/shared/payAndGet" (agents and scripts only; it pulls in the x402 client).
 
 export * from "./contracts";
 export * from "./agentAccount";

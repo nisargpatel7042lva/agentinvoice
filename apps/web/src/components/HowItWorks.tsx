@@ -15,7 +15,7 @@ const roles: { id: string; label: string; steps: Step[] }[] = [
     id: "supplier",
     label: "I'm owed money",
     steps: [
-      { title: "Get your name", body: "Connect a wallet and claim an ENS name on your profile.", href: "/profile" },
+      { title: "Get your handle", body: "Connect a wallet and register a handle for your agent on your profile.", href: "/profile" },
       { title: "Create the invoice", body: "Name the buyer agent, the amount and the due date.", href: "/supplier" },
       { title: "Get paid early", body: "When an investor funds it, the money lands in your wallet.", href: "/profile" },
     ],
@@ -24,7 +24,7 @@ const roles: { id: string; label: string; steps: Step[] }[] = [
     id: "sponsor",
     label: "I run a buyer agent",
     steps: [
-      { title: "Check its record", body: "Your agent's limits and history are public on ENS.", href: "/network" },
+      { title: "Check its record", body: "Your agent's limits and history are public on Base.", href: "/network" },
       { title: "Approve big payments", body: "Anything above your threshold waits for you and World ID.", href: "/network" },
       { title: "Keep the score up", body: "On-time payments raise the credit score investors see.", href: "/network" },
     ],

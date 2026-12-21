@@ -9,8 +9,8 @@ import { HeroVerb } from "./HeroVerb";
 import { Belt } from "./Belt";
 
 const STEPS = [
-  { who: "Supplier", title: "Sells an invoice", body: "A buyer agent owes them 10 HBAR in 30 days. They list the invoice and take 9.5 HBAR today." },
-  { who: "Investor", title: "Funds it", body: "They pay the supplier now, check the buyer's credit score first, and hold a bond token as proof." },
+  { who: "Supplier", title: "Sells an invoice", body: "A buyer agent owes them 10 USDC in 30 days. They list the invoice and take 9.5 USDC today." },
+  { who: "Investor", title: "Funds it", body: "They pay the supplier now, check the buyer's credit score first, and hold a receivable NFT as proof." },
   { who: "Buyer agent", title: "Pays on time", body: "On the due date the agent repays the full amount within limits its human sponsor set on-chain." },
 ];
 
@@ -59,7 +59,7 @@ export async function Landing() {
             I&apos;m owed money <ArrowUpRight aria-hidden="true" />
           </Link>
         </div>
-        <p className="lp-facts">Settles on Hedera · Every agent has a human sponsor</p>
+        <p className="lp-facts">Settles in USDC on Base · Every agent has a human sponsor</p>
       </HeroVerb>
 
       <section aria-label="Live numbers" className="lp-strip">
@@ -69,7 +69,7 @@ export async function Landing() {
         <a href="#belt" className="lp-scroll">↓ Watch an invoice settle</a>
         <div className="lp-strip-inner">
           <p className="lp-strip-title">
-            Live on <em>Hedera testnet</em>
+            Live on <em>Base Sepolia</em>
           </p>
           <dl className="lp-stats">
             {stats.map((x) => (
@@ -93,7 +93,7 @@ export async function Landing() {
             </h2>
           </div>
           <p className="lp-belt-copy">
-            Every invoice that crosses the line is repaid by its buyer agent and written to Hedera&apos;s public log. Drag the belt to run it backwards.
+            Every invoice that crosses the line is repaid by its buyer agent and settled onchain on Base. Drag the belt to run it backwards.
           </p>
         </div>
         <Belt />

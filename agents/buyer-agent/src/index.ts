@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url";
-import { buyerVaultAbi, createAgentAccount, createApiClient, hederaTestnet, type Address } from "@invoiceagent/shared";
+import { buyerVaultAbi, createAgentAccount, createApiClient, activeChain, builderDataSuffix, type Address } from "@invoiceagent/shared";
 import { createPublicClient, createWalletClient, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createBuyerAgent, type VaultOps } from "./agent.js";
@@ -24,28 +24,18 @@ if (invokedDirectly) {
 async function start(stop: { stopped: boolean }): Promise<void> {
   const config = loadConfig();
   const chain = {
-    id: hederaTestnet.id,
-    name: hederaTestnet.name,
-    nativeCurrency: hederaTestnet.nativeCurrency,
+    id: activeChain.id,
+    name: activeChain.name,
+    nativeCurrency: activeChain.nativeCurrency,
     rpcUrls: { default: { http: [config.rpcUrl] } },
   } as const;
   const reader = createPublicClient({ chain, transport: http(config.rpcUrl) });
   const account = config.dryRun || !config.privateKey ? undefined : privateKeyToAccount(config.privateKey);
-  const wallet = account ? createWalletClient({ account, chain, transport: http(config.rpcUrl) }) : undefined;
+  const wallet = account ? createWalletClient({ account, chain, transport: http(config.rpcUrl), dataSuffix: builderDataSuffix() }) : undefined;
   const market = config.marketAddress;
-  // All spending goes through the AgentAccount adapter: BuyerVault today, Hedera Agent Accounts when their API ships.
-  const spender = createAgentAccount({
-    provider: config.accountProvider,
-    vault: config.buyerVaultAddress,
-    reader,
-    writer: wallet,
-    hederaOptions: {
-      apiUrl: process.env.HEDERA_AGENT_ACCOUNT_API_URL,
-      apiKey: process.env.HEDERA_AGENT_ACCOUNT_API_KEY,
-      partnerDemo: process.env.HEDERA_AGENT_ACCOUNT_DEMO === "1",
-      onAudit: (e) => log(`[hedera-agent-account audit] ${e.type}: ${e.detail}${e.txHash ? ` tx=${e.txHash}` : ""}`),
-    },
-  });
+  // All spending goes through the AgentAccount adapter (the BuyerVault). Every transaction carries our Base Builder Code
+  // (ERC-8021) as a calldata suffix when BUILDER_CODE is set.
+  const spender = createAgentAccount({ vault: config.buyerVaultAddress, reader, writer: wallet });
 
   const api = createApiClient({ baseUrl: config.backendUrl });
   // Vaults buyers registered on the website. This agent serves one only if it is that vault's on-chain agent, so a stranger's vault is never spent from.
@@ -57,7 +47,7 @@ async function start(stop: { stopped: boolean }): Promise<void> {
       const onChainAgent = (await reader.readContract({ address: vault, abi: buyerVaultAbi, functionName: "agent" })) as Address;
       if (onChainAgent.toLowerCase() !== account.address.toLowerCase()) return null;
     }
-    const extra = createAgentAccount({ provider: "buyer-vault", vault, reader, writer: wallet });
+    const extra = createAgentAccount({ vault, reader, writer: wallet });
     const ops: VaultOps = {
       readSupplier: (supplier) => extra.recipient(supplier),
       readThreshold: async () => (await extra.rules()).approvalThreshold,
@@ -84,6 +74,6 @@ async function start(stop: { stopped: boolean }): Promise<void> {
     pay: (id, approval) => spender.pay(market, id, approval),
   });
 
-  log(`buyer agent started dryRun=${config.dryRun} account=${spender.provider}`);
+  log(`buyer agent started dryRun=${config.dryRun} account=${spender.provider} chain=${activeChain.id}`);
   await agent.run(config.pollIntervalMs, stop);
 }

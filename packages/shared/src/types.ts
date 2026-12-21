@@ -6,8 +6,11 @@ export type Address = `0x${string}`;
 export type Hash32 = `0x${string}`; // 0x + 64 hex
 export type Amount = string; // decimal integer string, base units
 
-export const STATUSES = ["Pending", "Open", "Funded", "Paid", "Late", "Defaulted"] as const;
+export const STATUSES = ["Pending", "Open", "Funded", "Paid", "Late", "Defaulted", "Claimed"] as const;
 export type Status = (typeof STATUSES)[number];
+
+/** Repaid by the buyer: the receivable is Paid until its holder claims, then Claimed. Both count as on-chain repayment. */
+export const isRepaid = (s: Status): boolean => s === "Paid" || s === "Claimed";
 
 export interface Invoice {
   id: string;
@@ -17,8 +20,7 @@ export interface Invoice {
   price: Amount;
   dueDate: number; // unix seconds
   status: Status;
-  bond: Address | null; // null until a bond exists
-  holder: Address | null; // set at funding
+  holder: Address | null; // owner of the receivable NFT: set at funding, null again once claimed
   evidenceHash: Hash32;
   description: string;
 }
@@ -101,9 +103,9 @@ export interface Score {
 
 
 export interface AuditEvent {
-  topicId: string; // HCS topic, e.g. 0.0.12345
-  sequenceNumber: number;
-  consensusTimestamp: string; // HCS "seconds.nanos"
+  seq: number; // position in the backend's audit log, newest has the highest number
+  ts: number; // unix seconds
+  payloadHash: string; // sha256 of the canonical JSON of the event, so anyone can check it was not edited
   type: string; // e.g. invoice.created, invoice.funded
   invoiceId: string | null;
   data: Record<string, unknown>;

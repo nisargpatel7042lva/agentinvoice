@@ -14,7 +14,6 @@ const makeInvoice = (overrides: Partial<Invoice> = {}): Invoice => ({
   price: "950000000",
   dueDate: 1_794_000_000,
   status: "Paid",
-  bond: null,
   holder: null,
   evidenceHash: "0x0000000000000000000000000000000000000000000000000000000000000001",
   description: "Test invoice",
@@ -158,7 +157,7 @@ describe("creditScore", () => {
     });
 
     it("evaluates Factor U boundaries at u = 0.3, 0.65, and 1.0", () => {
-      const dailyLimit = 1_000_000_000n; // 10 HBAR
+      const dailyLimit = 1_000_000_000n; // 1000 USDC
       const now = 1_794_000_000;
 
       // u = 0.3 -> faceAmount = 300_000_000 -> U = 1
@@ -353,8 +352,8 @@ describe("creditScore", () => {
         invoices: invoiceFixtures,
         now: 1_794_500_000,
       });
-      // invoiceFixtures has 1 Paid, 1 Late, 1 Defaulted -> 3 settled
-      expect(rep.counts.settled).toBe(3);
+      // invoiceFixtures has 1 Paid, 1 Claimed (repaid and claimed), 1 Late, 1 Defaulted -> 4 settled
+      expect(rep.counts.settled).toBe(4);
       expect(typeof rep.score).toBe("number");
       expect(rep.factors.length).toBe(5);
     });

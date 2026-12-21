@@ -111,7 +111,7 @@ describe("buyer flow", () => {
     expect(wired.accept).toHaveBeenCalledTimes(MAX_RETRIES);
   });
 
-  it("handles HederaAgentAccount in partner demo mode", async () => {
+  it("logs the action it takes", async () => {
     const lines: string[] = [];
     const wired = deps([invoiceFixtures[0]], {
       log: (line) => lines.push(line),

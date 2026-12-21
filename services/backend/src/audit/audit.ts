@@ -1,8 +1,9 @@
 import type { AuditEvent, Status } from "@invoiceagent/shared";
 import { createHash } from "node:crypto";
+import type Database from "better-sqlite3";
 
-// Every important event goes to a Hedera Consensus Service topic so anyone can audit what the agents did.
-// Messages carry ids and counts only: no personal data, no subjects, no tokens or keys.
+// Every important event is written to the audit log (a table in the backend database) so anyone can audit what the agents did.
+// Each row carries a sha256 of its canonical JSON. Rows carry ids and counts only: no personal data, no subjects, no tokens or keys.
 
 export const AUDIT_TYPES = [
   "invoice.created",
@@ -11,6 +12,7 @@ export const AUDIT_TYPES = [
   "invoice.paid",
   "invoice.late",
   "invoice.defaulted",
+  "invoice.claimed",
   "approval.started",
   "approval.approved",
   "approval.rejected", // the spec calls a refused approval "rejected" (the older plan said "denied")
@@ -38,6 +40,7 @@ const STATUS_EVENT: Record<Status, AuditType> = {
   Paid: "invoice.paid",
   Late: "invoice.late",
   Defaulted: "invoice.defaulted",
+  Claimed: "invoice.claimed",
 };
 export const auditEventForStatus = (status: Status): AuditType => STATUS_EVENT[status];
 
@@ -73,85 +76,28 @@ export function buildMessage(input: AuditInput, ts: number): AuditMessage {
   return { ...body, payloadHash: hashPayload(body) };
 }
 
-export interface PublishDeps {
-  submit(message: string): Promise<void>;
-  retries?: number; // default 3
-  sleep?: (ms: number) => Promise<void>;
-  now?: () => number;
-  onError?: (err: unknown) => void;
-}
-
-// Fire-and-forget safe: returns false instead of throwing, so an HCS outage never blocks the main action.
-export async function publishAudit(input: AuditInput, deps: PublishDeps): Promise<boolean> {
-  const retries = deps.retries ?? 3;
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  let message: string;
+/** Appends one event to the audit log. Never throws: an audit failure must not break the main action. Returns the row's seq, or null. */
+export function recordAudit(db: Database.Database, input: AuditInput, now = Math.floor(Date.now() / 1000)): number | null {
   try {
-    message = JSON.stringify(buildMessage(input, (deps.now ?? (() => Math.floor(Date.now() / 1000)))()));
-  } catch (err) {
-    deps.onError?.(err);
-    return false;
+    const m = buildMessage(input, now);
+    const res = db
+      .prepare("INSERT INTO audit_events (ts, type, invoice_id, data, payload_hash) VALUES (?, ?, ?, ?, ?)")
+      .run(m.ts, m.type, m.invoiceId, JSON.stringify(m.data), m.payloadHash);
+    return Number(res.lastInsertRowid);
+  } catch {
+    return null;
   }
-  for (let n = 1; n <= retries; n++) {
-    try {
-      await deps.submit(message);
-      return true;
-    } catch (err) {
-      deps.onError?.(err);
-      if (n < retries) await sleep(300 * n);
-    }
-  }
-  return false;
 }
 
-export const MIRROR_URL = "https://testnet.mirrornode.hedera.com";
-
-// Reads the topic back through the mirror node (path verified against the live API on 2026-11-06), newest first.
-// Messages that are not ours (not JSON, no type) are skipped.
-export async function readAuditEvents(
-  topicId: string,
-  opts: { fetchImpl?: typeof fetch; mirrorUrl?: string; limit?: number } = {},
-): Promise<AuditEvent[]> {
-  const doFetch = opts.fetchImpl ?? fetch;
-  const url = `${opts.mirrorUrl ?? MIRROR_URL}/api/v1/topics/${topicId}/messages?order=desc&limit=${opts.limit ?? 50}`;
-  const res = await doFetch(url);
-  if (!res.ok) throw new Error(`mirror node returned ${res.status}`);
-  const body = (await res.json()) as { messages?: { consensus_timestamp: string; sequence_number: number; message: string; topic_id: string }[] };
-
-  const events: AuditEvent[] = [];
-  for (const m of body.messages ?? []) {
-    try {
-      const parsed = JSON.parse(Buffer.from(m.message, "base64").toString("utf8")) as Partial<AuditMessage>;
-      if (typeof parsed.type !== "string") continue;
-      events.push({
-        topicId: m.topic_id,
-        sequenceNumber: m.sequence_number,
-        consensusTimestamp: m.consensus_timestamp,
-        type: parsed.type,
-        invoiceId: typeof parsed.invoiceId === "string" ? parsed.invoiceId : null,
-        data: parsed.data && typeof parsed.data === "object" ? parsed.data : {},
-      });
-    } catch {
-      // not an Invoice Agent message
-    }
-  }
-  return events;
-}
-
-// Real submit through the Hedera SDK. UNVERIFIED until a funded testnet account is configured (HEDERA_ACCOUNT_ID, HEDERA_PRIVATE_KEY).
-export async function hederaSubmit(cfg: { accountId: string; privateKey: string; topicId: string }): Promise<(message: string) => Promise<void>> {
-  const { Client, PrivateKey, TopicMessageSubmitTransaction } = await import("@hashgraph/sdk");
-  const client = Client.forTestnet();
-  const key = (() => {
-    try {
-      return PrivateKey.fromStringECDSA(cfg.privateKey.replace(/^0x/, ""));
-    } catch {
-      return PrivateKey.fromString(cfg.privateKey);
-    }
-  })();
-  client.setOperator(cfg.accountId, key);
-  return async (message) => {
-    const tx = await new TopicMessageSubmitTransaction().setTopicId(cfg.topicId).setMessage(message).execute(client);
-    await tx.getReceipt(client);
-  };
+/** Newest first, as GET /api/audit returns them. */
+export function readAuditEvents(db: Database.Database, limit = 50): AuditEvent[] {
+  const rows = db.prepare("SELECT seq, ts, type, invoice_id, data, payload_hash FROM audit_events ORDER BY seq DESC LIMIT ?").all(limit) as {
+    seq: number;
+    ts: number;
+    type: string;
+    invoice_id: string | null;
+    data: string;
+    payload_hash: string;
+  }[];
+  return rows.map((r) => ({ seq: r.seq, ts: r.ts, payloadHash: r.payload_hash, type: r.type, invoiceId: r.invoice_id, data: JSON.parse(r.data) as Record<string, unknown> }));
 }

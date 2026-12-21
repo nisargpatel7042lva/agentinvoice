@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeChain, baseMainnet, baseSepolia, chainFor, contracts, deploymentFor, hederaTestnet } from "./index";
+import { activeChain, baseMainnet, baseSepolia, chainFor, contracts, deploymentFor } from "./index";
 
 describe("chain", () => {
   it("defaults to Base Sepolia", () => {
@@ -12,10 +12,6 @@ describe("chain", () => {
     expect(chainFor("8453")).toBe(baseMainnet);
     expect(baseMainnet.network).toBe("eip155:8453");
     expect(baseSepolia.network).toBe("eip155:84532");
-  });
-
-  it("keeps the old name pointing at the active chain until P3", () => {
-    expect(hederaTestnet).toBe(activeChain);
   });
 });
 

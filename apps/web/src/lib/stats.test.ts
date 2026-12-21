@@ -4,12 +4,12 @@ import { faceByStatus, marketStats, repaymentsByWeek } from "./stats";
 
 describe("marketStats", () => {
   it("derives every figure from the invoices, nothing invented", () => {
-    const s = marketStats(invoiceFixtures); // one invoice per status, face 10 HBAR, price 9.5 HBAR
+    const s = marketStats(invoiceFixtures); // one invoice per status, face 1000 USDC, price 950 USDC
     expect(s.openCount).toBe(1);
     expect(s.openFace).toBe(1_000_000_000n);
     expect(s.avgDiscountPct).toBe(5);
-    expect(s.fundedCount).toBe(4); // Funded, Paid, Late, Defaulted
-    expect(s.fundedVolume).toBe(3_800_000_000n);
+    expect(s.fundedCount).toBe(5); // Funded, Paid, Late, Defaulted, Claimed
+    expect(s.fundedVolume).toBe(4_750_000_000n);
     expect(s.settledCount).toBe(3);
     expect(Math.round(s.onTimePct!)).toBe(33);
   });
@@ -22,7 +22,7 @@ describe("marketStats", () => {
 
 describe("chart data", () => {
   it("face value per status", () => {
-    expect(faceByStatus(invoiceFixtures).map((d) => d.hbar)).toEqual([10, 10, 10, 10, 10, 10]);
+    expect(faceByStatus(invoiceFixtures).map((d) => d.usd)).toEqual([1000, 1000, 1000, 1000, 1000, 1000, 1000]);
   });
   it("buckets only settled invoices by due week, oldest first", () => {
     const weeks = repaymentsByWeek(invoiceFixtures);

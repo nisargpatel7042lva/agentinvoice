@@ -93,7 +93,7 @@ export default async function MarketplacePage() {
               <span>
                 <span className="pl-k block">Funded so far</span>
                 <span className="mt-1 block text-xl font-semibold">
-                  <CountUp value={hb(s.fundedVolume)} decimals={1} suffix=" HBAR" />
+                  <CountUp value={hb(s.fundedVolume)} decimals={1} suffix=" USDC" />
                 </span>
               </span>
             </div>

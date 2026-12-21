@@ -8,6 +8,7 @@ const styles: Record<Status, { pill: string; dot: string }> = {
   Paid: { pill: "text-status-paid bg-status-paid-bg", dot: "bg-status-paid" },
   Late: { pill: "text-status-late bg-status-late-bg", dot: "bg-status-late" },
   Defaulted: { pill: "text-status-defaulted bg-status-defaulted-bg", dot: "bg-status-defaulted" },
+  Claimed: { pill: "text-status-paid bg-status-paid-bg", dot: "bg-status-paid" },
 };
 
 export function StatusBadge({ status }: { status: Status }) {
